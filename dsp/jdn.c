@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (JD-NEIN) */
 /* The engine (jdn.h says what it is). Every voice plays a note with up to four tones; each tone a WG, a TVF, a TVA,
- * three envelopes and two LFOs. What moves slowly (envelopes, LFOs, the pitch, the filter's coefficients) is worked
- * out every CR samples and drawn as a line between; the oscillators, the filters and the amplitudes run per sample. */
+ * three envelopes and two LFOs; the pairs A&B and C&D joined by their structure. The voices run at twice the sample
+ * rate (vsr); what moves slowly (envelopes, LFOs, the pitch, the filter's coefficients) is worked out every CR of
+ * their samples and drawn as a line between; the oscillators, the filters and the amplitudes run per sample. A
+ * half-band filter brings the voices down to the sample rate; then the patch's level, the effects (fx.c) and the
+ * output stage. */
 #include "jdn.h"
 #include "curves.h"
 #include "fx.h"
@@ -10,13 +13,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CR 16                                   /* the control rate: a block of 16 samples */
+#define CR 32                                   /* the control rate: a block of 32 voice samples (16 at the output) */
 #define PI 3.14159265358979f
 #define TWO_PI 6.28318530717959f
+#define KS_MAX 4096                             /* a plucked string's delay line (the lowest note it can hold: vsr / 4096) */
+#define NENS 7                                  /* an ensemble's voices, at most */
+#define NMP 8                                   /* a modal wave's partials, at most */
+#define HB_TAPS 63                              /* the half-band filter */
+
+static float rnd_bi(unsigned *s) { *s ^= *s << 13; *s ^= *s >> 17; *s ^= *s << 5; return (float)(*s >> 8) / 8388608.0f - 1.0f; }
+static float clampf(float x, float a, float b) { return x < a ? a : x > b ? b : x; }
 
 /* ------------------------------------------------------------------------------ envelopes --- */
-/* the JD's envelopes: from a start level through three timed segments to the sustain, a fourth when the key is let
- * go; the level moves on a straight line in each segment */
+/* the JD's envelopes: from a start level through three timed segments to the sustain level, a fourth when the key is
+ * let go; each segment a straight line in its own level (the TVA's curve turns that into decibels) */
 enum { ES_SEG1, ES_SEG2, ES_SEG3, ES_SUS, ES_REL, ES_DONE };
 typedef struct { int stage; float v, from, to, pos, step; } env_t;
 
@@ -25,8 +35,6 @@ static void env_seg(env_t *e, float to, float seconds, float sr)
     e->from = e->v; e->to = to; e->pos = 0;
     e->step = seconds <= 0.0f ? 2.0f : 1.0f / (seconds * sr);
 }
-
-/* advance n samples; t[0..3] the times, l[0..3] the levels after each segment (l[2] the sustain), l[3] the end */
 static float env_run(env_t *e, const float *t, const float *l, int n, float sr)
 {
     if (e->stage == ES_SUS) { e->v = l[2]; return e->v; }
@@ -34,7 +42,7 @@ static float env_run(env_t *e, const float *t, const float *l, int n, float sr)
     e->pos += e->step * (float)n;
     while (e->pos >= 1.0f && e->stage != ES_SUS && e->stage != ES_DONE) {
         e->v = e->to;
-        float over = (e->pos - 1.0f) / e->step;       /* the samples past the segment's end */
+        float over = (e->pos - 1.0f) / e->step;
         e->stage++;
         if (e->stage == ES_SUS || e->stage == ES_DONE) { e->pos = 0; break; }
         env_seg(e, l[e->stage], t[e->stage], sr);
@@ -56,66 +64,124 @@ static void env_release(env_t *e, const float *t, const float *l, float sr)
 }
 
 /* ------------------------------------------------------------------------------------ LFOs --- */
-typedef struct { float ph, sh, from, to, held, age, out; unsigned rng; } lfo_t;
+typedef struct { float ph, sh, from, to, age, out, chaos; unsigned rng; } lfo_t;
 
-static float rnd_bi(unsigned *s) { *s ^= *s << 13; *s ^= *s >> 17; *s ^= *s << 5; return (float)(*s >> 8) / 8388608.0f - 1.0f; }
+/* -------------------------------------------------------------------- the waves' attacks --- */
+/* what a sample of the real instrument carries at its start and the single cycle cannot: the bow's scrape, the
+ * breath before the voice, the hammer, the brass's blat and the pitch settling into the note. Noise through a band
+ * at hz (or at ratio x the note), for a time; the pitch from scoop semitones to the note over scoop_t. */
+typedef struct { float noise, hz, ratio, q, decay, scoop, scoop_t; } attack_t;
+static const attack_t ATTACKS[NAT] = {
+    [AT_NONE] = { 0, 0, 0, 1, 0, 0, 0 },
+    [AT_BOW] = { 0.10f, 3200, 0, 0.9f, 0.14f, -0.12f, 0.09f },
+    [AT_VOICE] = { 0.10f, 2400, 0, 0.8f, 0.22f, -0.18f, 0.12f },
+    [AT_HAMMER] = { 0.30f, 0, 5.0f, 1.0f, 0.010f, 0, 0 },
+    [AT_TINE] = { 0.22f, 4200, 0, 1.0f, 0.012f, 0, 0 },
+    [AT_CLICK] = { 0.16f, 6000, 0, 0.6f, 0.004f, 0, 0 },
+    [AT_BLAT] = { 0.16f, 1100, 0, 1.6f, 0.06f, -0.55f, 0.07f },
+    [AT_PICK] = { 0.30f, 5200, 0, 0.9f, 0.006f, 0, 0 },
+    [AT_CHIFF] = { 0.22f, 0, 3.0f, 1.5f, 0.05f, -0.25f, 0.05f },
+    [AT_REED] = { 0.12f, 1800, 0, 1.2f, 0.04f, -0.2f, 0.05f },
+    [AT_STRIKE] = { 0.20f, 7000, 0, 0.8f, 0.004f, 0, 0 },
+};
 
 /* ------------------------------------------------------------------------------ a tone --- */
 typedef struct {
     int on;
-    float ph, ph2, ph3;                          /* the wave's phase (FAT SAW, STRINGS: three) */
+    int pending;                                 /* waiting for its TONE DELAY (or, K-OFF, for the key to go up) */
+    int auto_rel;                                /* it started with the key already up: it lets go at its sustain */
+    float wait;                                  /* (the samples still to wait) */
+    float dgain;                                 /* K-OFF D: the level the time the key was held left it */
+    float ph, ph2, ph3;                          /* the wave's phase; FM: the modulator's, a second partial's */
     float inc0, inc1;                            /* the phase's step: at the block's start and its end */
     float lv0, lv1;                              /* the octave copy (a fraction: two copies mixed) */
     float g0, g1, k;                             /* the filter's coefficients */
-    float aL0, aL1, aR0, aR1;                    /* the amplitudes, left and right */
-    float ic1, ic2;                              /* the filter's state */
+    float a0, a1;                                /* the TVA (mono) */
+    float pl, pr;                                /* the pan's gains */
+    float ic1, ic2, jc1, jc2;                    /* the filter's state (jc: its first stage) */
     env_t pe, fe, ae;
     lfo_t lfo[2];
-    float rand_ct;                               /* RANDOM PITCH: this note's */
-    float drift_ofs;
-    /* the noises and the one-shot attacks */
+    float rand_ct, drift_ofs, vgain, vel;
+    float pan_note;                              /* RND / ALT: the pan this note was given */
     unsigned rng;
-    float pk[7], os_env, os_res1, os_res2, os_ph;
-    float xmod_amt;
-    float last;                                  /* the wave's last output (for the ring and the X-MOD) */
+    float pk[7], os_env, os_res1, os_res2, wind;  /* the noises and the one-shot attacks */
+    float fm1, fm2;                              /* FM: the indexes' envelopes */
+    float atk_env, atk1, atk2, atk_g, scoop;     /* the wave's attack: its level, its band's state and tuning, the pitch */
+    float br1, br2, br_g;                        /* the breath under the tone */
+    float ana_drift, ana_to, ana_t, ana_lp;      /* the analogue oscillators' wander */
+    float ens_ph[NENS], ens_lfo[NENS], ens_rate[NENS], ens_det[NENS];
+    float mp[NMP], me[NMP], md[NMP], mr[NMP], ma[NMP];   /* MODAL: the partials' phases, levels, decays, ratios, levels */
+    int nmp;
+    float ks_lp, ks_hp, ks_gl, ks_damp;          /* the plucked string: its loss filter */
+    int ks_w;
+    float last;                                  /* the last sample (FXM) */
     float meter;
+    float ks[KS_MAX];
 } tone_t;
 
 typedef struct {
     int note, active, gate, held_by_pedal, steal_note;
     float vel, steal_vel;
-    float glide, glide_to;                       /* the note played now (portamento glides), and where it goes */
+    float glide, glide_to, glide_rate;
     unsigned age;
-    float fade, fade_step;                       /* (stolen: faded out first) */
-    float drift, drift_to, drift_t;
+    float held;                                  /* the time since the key went down */
+    float fade, fade_step;
+    float drift, drift_to, drift_t, adrift, adrift_to;
     unsigned rng;
     tone_t t[JN_NTONE];
 } voice_t;
 
 struct jn {
-    float sr;
+    float sr, vsr;                               /* the output's rate, the voices' (twice it) */
     float p[JN_NPARAM];
     voice_t v[JN_NVOICE];
     unsigned age;
-    float bend, mod, after, expr, bright;
+    float bend, mod, after, expr, breath, foot, bright;
     int sustain;
-    /* SOLO: the keys held, in order */
     int stack[16], nstack;
     float last_note;
-    float lfo_free[JN_NTONE][2];                 /* the LFOs' phases when they do not follow the keys */
+    int alt[JN_NTONE];                           /* ALT-L / ALT-R: the side the next note goes to */
+    float lfo_free[JN_NTONE][2];
     fx_t *fx;
     fx_params_t fxp;
-    float level, *bufL, *bufR;
-    int bufn;
+    float level;
+    float vb[2][2 * 512];                        /* the voices' samples, before the half-band filter */
+    float hb[2][HB_TAPS * 2];                    /* its history (twice, so a window is always contiguous) */
+    int hbw;
     unsigned rng;
 };
+
+static float HB[HB_TAPS];
+static int hb_ready = 0;
+static void hb_design(void)
+{
+    /* a half-band low-pass (cut at a quarter of the voices' rate), Kaiser window: flat to 20 kHz, 90 dB below */
+    if (hb_ready) return;
+    const int M = HB_TAPS - 1;
+    const double beta = 8.6;
+    double i0b = 0;
+    for (int k = 0; k < 40; k++) { double t = pow(beta / 2, k) / tgamma(k + 1); i0b += t * t; }
+    double sum = 0;
+    for (int n = 0; n < HB_TAPS; n++) {
+        double m = n - M / 2.0;
+        double sinc = m == 0 ? 0.5 : sin(3.14159265358979 * 0.5 * m) / (3.14159265358979 * m);
+        double r = 2.0 * n / M - 1.0, x = beta * sqrt(1 - r * r), i0 = 0;
+        for (int k = 0; k < 40; k++) { double t = pow(x / 2, k) / tgamma(k + 1); i0 += t * t; }
+        HB[n] = (float)(sinc * i0 / i0b);
+        sum += HB[n];
+    }
+    for (int n = 0; n < HB_TAPS; n++) HB[n] = (float)(HB[n] / sum);
+    hb_ready = 1;
+}
 
 /* ---------------------------------------------------------------------------------- setup --- */
 jn_t *jn_new(float sr)
 {
     jn_waves_build();
+    hb_design();
     jn_t *u = (jn_t *)calloc(1, sizeof(jn_t));
     u->sr = sr > 8000 ? sr : 44100;
+    u->vsr = u->sr * 2.0f;
     u->fx = fx_new(u->sr);
     u->rng = 0x2545F491u;
     for (int i = 0; i < JN_NPARAM; i++) u->p[i] = jn_param_info(i)->def;
@@ -125,125 +191,265 @@ jn_t *jn_new(float sr)
     for (int i = 0; i < JN_NVOICE; i++) { u->v[i].rng = 0x9E3779B9u * (unsigned)(i + 1); u->v[i].note = -1; }
     return u;
 }
-void jn_free(jn_t *u) { if (!u) return; fx_free(u->fx); free(u->bufL); free(u->bufR); free(u); }
+void jn_free(jn_t *u) { if (!u) return; fx_free(u->fx); free(u); }
 void jn_set_rate(jn_t *u, float sr)
 {
     u->sr = sr > 8000 ? sr : 44100;
+    u->vsr = u->sr * 2.0f;
     fx_set_rate(u->fx, u->sr);
     jn_all_off(u);
-    for (int i = 0; i < JN_NVOICE; i++) u->v[i].active = 0;
+    memset(u->hb, 0, sizeof u->hb);
 }
 void jn_param(jn_t *u, int p, float v) { if (p >= 0 && p < JN_NPARAM) u->p[p] = v; }
 float jn_get(const jn_t *u, int p) { return p >= 0 && p < JN_NPARAM ? u->p[p] : 0; }
 static inline float TPv(const jn_t *u, int t, int p) { return u->p[TP(t, p)]; }
 static inline int TPi(const jn_t *u, int t, int p) { return (int)lroundf(u->p[TP(t, p)]); }
-
-/* the envelopes' settings for tone t of a voice playing note n */
-static void env_times(const jn_t *u, int t, int which, float note, float *T, float *L)
+static inline int Pi(const jn_t *u, int p) { return (int)lroundf(u->p[p]); }
+static const jn_wave_t *wave_of(const jn_t *u, int t)
 {
-    if (which == 0) {          /* pitch: L0 -> L1 (T1) -> 0 (T2), held at 0; T3 -> L3 */
-        T[0] = jc_time(TPv(u, t, TP_PE_T1)); L[0] = jc_bip(TPv(u, t, TP_PE_L1));
-        T[1] = jc_time(TPv(u, t, TP_PE_T2)); L[1] = 0;
-        T[2] = 0; L[2] = 0;
-        T[3] = jc_time(TPv(u, t, TP_PE_T3)); L[3] = jc_bip(TPv(u, t, TP_PE_L3));
-        return;
-    }
-    float kf = which == 1 ? jc_bip(TPv(u, t, TP_FE_TKF)) : jc_bip(TPv(u, t, TP_AE_TKF));
-    float scale = powf(2.0f, -kf * (note - 60.0f) / 12.0f);
-    if (which == 1) {
-        T[0] = jc_time(TPv(u, t, TP_FE_T1)); L[0] = TPv(u, t, TP_FE_L1);
-        T[1] = jc_time(TPv(u, t, TP_FE_T2)); L[1] = TPv(u, t, TP_FE_L2);
-        T[2] = jc_time(TPv(u, t, TP_FE_T3)); L[2] = TPv(u, t, TP_FE_SUS);
-        T[3] = jc_time(TPv(u, t, TP_FE_T4)); L[3] = TPv(u, t, TP_FE_L4);
-    } else {
-        T[0] = jc_time(TPv(u, t, TP_AE_T1)); L[0] = TPv(u, t, TP_AE_L1);
-        T[1] = jc_time(TPv(u, t, TP_AE_T2)); L[1] = TPv(u, t, TP_AE_L2);
-        T[2] = jc_time(TPv(u, t, TP_AE_T3)); L[2] = TPv(u, t, TP_AE_SUS);
-        T[3] = jc_time(TPv(u, t, TP_AE_T4)) + 0.002f; L[3] = 0;
-    }
-    for (int i = 0; i < 4; i++) T[i] *= scale;
+    int w = TPi(u, t, TP_WAVE);
+    return &JN_WAVES[w < 0 ? 0 : w >= JN_NWAVE ? JN_NWAVE - 1 : w];
 }
 
-static int tone_plays(const jn_t *u, int t, int note)
+/* the velocity curves 1 .. 7 (from soft to hard; 4 straight) */
+static float vcurve(int k, float v)
+{
+    switch (k) {
+    case 0: return powf(v, 2.6f);
+    case 1: return powf(v, 1.8f);
+    case 2: return powf(v, 1.3f);
+    case 3: return v;
+    case 4: return powf(v, 0.7f);
+    case 5: return v * v * (3 - 2 * v);
+    default: return powf(v, 0.45f);
+    }
+}
+/* a velocity sensitivity (-50 .. +50): the share of the level velocity takes away */
+static float vel_scale(float sens, float vc)
+{
+    if (sens >= 0) return (1.0f - sens) + sens * vc * 1.1f;
+    return (1.0f + sens) + -sens * (1.0f - vc);
+}
+
+/* an envelope's times and levels for this note: which 0 pitch, 1 TVF, 2 TVA */
+static void env_times(const jn_t *u, int t, int which, float note, float vc, float *T, float *L)
+{
+    static const int TV[3] = { TP_PE_TVELO, TP_F_TVELO, TP_A_TVELO }, TK[3] = { TP_PE_TKF, TP_F_TKF, TP_A_TKF };
+    float tv = jc_bip(TPv(u, t, TV[which]));
+    float kf = (float)(TPi(u, t, TK[which]) - 10) / 10.0f;
+    float t1 = powf(2.0f, -tv * (vc - 0.5f) * 4.0f);               /* T1: faster struck hard (sens > 0) */
+    float tk = powf(2.0f, -kf * (note - 60.0f) / 12.0f);           /* T2 .. T4: by the key */
+    if (which == 0) {
+        T[0] = jc_time(TPv(u, t, TP_PE_T1)) * t1; L[0] = jc_bip(TPv(u, t, TP_PE_L1));
+        T[1] = jc_time(TPv(u, t, TP_PE_T2)) * tk; L[1] = jc_bip(TPv(u, t, TP_PE_LS));
+        T[2] = 0; L[2] = L[1];
+        T[3] = jc_time(TPv(u, t, TP_PE_T3)) * tk; L[3] = jc_bip(TPv(u, t, TP_PE_L3));
+    } else if (which == 1) {
+        T[0] = jc_time(TPv(u, t, TP_FE_T1)) * t1; L[0] = TPv(u, t, TP_FE_L1);
+        T[1] = jc_time(TPv(u, t, TP_FE_T2)) * tk; L[1] = TPv(u, t, TP_FE_L2);
+        T[2] = jc_time(TPv(u, t, TP_FE_T3)) * tk; L[2] = TPv(u, t, TP_FE_LS);
+        T[3] = jc_time(TPv(u, t, TP_FE_T4)) * tk; L[3] = TPv(u, t, TP_FE_L4);
+    } else {
+        T[0] = jc_time(TPv(u, t, TP_AE_T1)) * t1; L[0] = TPv(u, t, TP_AE_L1);
+        T[1] = jc_time(TPv(u, t, TP_AE_T2)) * tk; L[1] = TPv(u, t, TP_AE_L2);
+        T[2] = jc_time(TPv(u, t, TP_AE_T3)) * tk; L[2] = TPv(u, t, TP_AE_LS);
+        T[3] = jc_time(TPv(u, t, TP_AE_T4)) * tk + 0.002f; L[3] = 0;
+    }
+}
+
+/* does tone t play this key at this velocity - and how loud (the velocity range's fade) */
+static float tone_plays(const jn_t *u, int t, int note, float vel)
 {
     if (TPi(u, t, TP_ON) == 0) return 0;
     int lo = jc_note(TPv(u, t, TP_KEY_LO)), hi = jc_note(TPv(u, t, TP_KEY_HI));
     if (lo > hi) { int s = lo; lo = hi; hi = s; }
-    return note >= lo && note <= hi;
+    if (note < lo || note > hi) return 0;
+    int mode = TPi(u, t, TP_VR_MODE);
+    if (mode == VR_ALL) return 1;
+    float v = vel * 127.0f, pt = TPv(u, t, TP_VR_POINT) * 127.0f, fw = TPv(u, t, TP_VR_FADE) * 127.0f;
+    float d = mode == VR_LOW ? v - pt : pt - v;                       /* (how far it lies on the wrong side) */
+    if (d < 0) return 1;
+    if (fw <= 0.5f) return 0;
+    return d >= fw ? 0 : 1.0f - d / fw;
+}
+
+/* --------------------------------------------------------------------------- a tone's start --- */
+static void ks_excite(tone_t *s, const jn_wave_t *w, float hz, float vsr, float vel)
+{
+    int L = (int)(vsr / (hz > 20.0f ? hz : 20.0f));
+    if (L > KS_MAX - 2) L = KS_MAX - 2;
+    if (L < 2) L = 2;
+    float lp = 0, bright = clampf(w->a * (0.55f + 0.6f * vel), 0.05f, 1.0f);
+    for (int i = 0; i < KS_MAX; i++) s->ks[i] = 0;
+    for (int i = 0; i < L; i++) {
+        float n = rnd_bi(&s->rng);
+        lp += (n - lp) * bright;
+        s->ks[i] = lp;
+    }
+    int off = L / 7;                                                  /* (plucked a seventh of the way along) */
+    for (int i = L - 1; i >= off; i--) s->ks[i] -= 0.5f * s->ks[i - off];
+    s->ks_w = L; s->ks_lp = 0; s->ks_hp = 0;            /* (the next write after the pluck: it is read from now) */
+    /* the loss per round trip: the higher notes die sooner, as a shorter string's */
+    float t60 = w->b * powf(220.0f / (hz > 30 ? hz : 30), 0.4f);
+    s->ks_gl = powf(10.0f, -3.0f / (t60 * hz > 0.5f ? t60 * hz : 0.5f));
+    s->ks_damp = clampf(0.25f + 0.55f * w->a, 0.1f, 0.95f);
+}
+
+/* the wave's own beginning: its attack, its partials, its string */
+static void wave_start(jn_t *u, voice_t *v, int t, tone_t *s, float note)
+{
+    const jn_wave_t *w = wave_of(u, t);
+    const attack_t *a = &ATTACKS[w->attack < NAT ? w->attack : 0];
+    s->os_env = 1.0f; s->os_res1 = s->os_res2 = 0;
+    s->fm1 = 1.0f; s->fm2 = 1.0f;
+    s->atk_env = a->noise > 0 ? 1.0f : 0.0f; s->atk1 = s->atk2 = 0;
+    s->scoop = a->scoop;
+    float hz = 440.0f * powf(2.0f, (note + jc_coarse(TPv(u, t, TP_COARSE)) - 69.0f) / 12.0f);
+    if (w->kind == WK_PLUCK) ks_excite(s, w, hz, u->vsr, v->vel);
+    if (w->kind == WK_MODAL) {
+        int n;
+        const jn_partial_t *p = jn_partials(w->spec, &n);
+        s->nmp = n > NMP ? NMP : n;
+        float bright = 0.45f + 0.75f * v->vel;                        /* (struck harder, the upper partials louder) */
+        for (int k = 0; k < s->nmp; k++) {
+            s->mp[k] = 0.25f * (float)k;
+            s->mr[k] = p[k].r;
+            float up = p[k].r > 1.5f ? powf(bright, 1.0f + 0.25f * p[k].r) : 1.0f;
+            s->ma[k] = p[k].a * up;
+            s->me[k] = 1.0f;
+            /* its decay: the higher the note, the sooner it dies */
+            float d = p[k].d * w->a * powf(261.6f / (hz > 30 ? hz : 30), 0.55f);
+            s->md[k] = expf(-1.0f / ((d > 0.003f ? d : 0.003f) * u->vsr));
+        }
+    }
+}
+
+static void tone_fire(jn_t *u, voice_t *v, int t, int was)
+{
+    tone_t *s = &v->t[t];
+    float note = (float)v->note, vc = vcurve(TPi(u, t, TP_VCURVE), v->vel);
+    float T[4], L[4];
+    env_times(u, t, 0, note, vc, T, L); env_start(&s->pe, jc_bip(TPv(u, t, TP_PE_L0)), T, L, u->vsr);
+    env_times(u, t, 1, note, vc, T, L); env_start(&s->fe, 0, T, L, u->vsr);
+    env_times(u, t, 2, note, vc, T, L); env_start(&s->ae, was ? s->ae.v : 0, T, L, u->vsr);
+    wave_start(u, v, t, s, note);
+    for (int k = 0; k < 2; k++) {
+        lfo_t *o = &s->lfo[k];
+        int key = TPi(u, t, TP_LFO(k) + LF_KEY);
+        o->ph = key ? 0 : u->lfo_free[t][k];
+        o->age = 0;
+        o->rng = v->rng ^ (unsigned)(k * 7919 + t * 104729);
+        o->sh = rnd_bi(&o->rng); o->from = o->sh; o->to = rnd_bi(&o->rng);
+        o->chaos = 0.37f + 0.2f * (0.5f + 0.5f * rnd_bi(&o->rng));
+    }
 }
 
 static void tone_start(jn_t *u, voice_t *v, int t, int retrigger)
 {
     tone_t *s = &v->t[t];
-    float note = (float)v->note;
-    float T[4], L[4];
-    if (!retrigger && s->on) {
-        /* (legato: the envelopes go on; only what follows the key changes) */
-        return;
-    }
-    int was = s->on;
-    s->on = tone_plays(u, t, v->note);
+    if (!retrigger && s->on) return;          /* (legato: the envelopes go on) */
+    int was = s->on && !s->pending;
+    float g = tone_plays(u, t, v->note, v->vel);
+    s->on = g > 0;
     if (!s->on) return;
-    env_times(u, t, 0, note, T, L); env_start(&s->pe, jc_bip(TPv(u, t, TP_PE_L0)), T, L, u->sr);
-    env_times(u, t, 1, note, T, L); env_start(&s->fe, 0, T, L, u->sr);
-    env_times(u, t, 2, note, T, L); env_start(&s->ae, was ? s->ae.v : 0, T, L, u->sr);
+    s->vgain = g;
+    s->vel = v->vel;
+    s->dgain = 1.0f;
+    s->auto_rel = 0;
     if (!was) {
         s->ph = 0; s->ph2 = 0.33f; s->ph3 = 0.71f;
-        s->ic1 = s->ic2 = 0;
-        s->aL0 = s->aR0 = s->aL1 = s->aR1 = 0;
+        s->ic1 = s->ic2 = s->jc1 = s->jc2 = 0;
+        s->a0 = s->a1 = 0;
         s->inc0 = -1; s->g1 = 0; s->lv1 = -1;
         s->rng = v->rng ^ (0x85EBCA6Bu * (unsigned)(t + 1));
         memset(s->pk, 0, sizeof s->pk);
+        s->br1 = s->br2 = 0; s->wind = 0; s->last = 0;
+        for (int k = 0; k < NENS; k++) {
+            s->ens_ph[k] = 0.5f + 0.5f * rnd_bi(&s->rng);
+            s->ens_lfo[k] = 0.5f + 0.5f * rnd_bi(&s->rng);
+            s->ens_rate[k] = 3.8f + 2.4f * (0.5f + 0.5f * rnd_bi(&s->rng));
+            s->ens_det[k] = rnd_bi(&s->rng);
+        }
+        s->ana_drift = rnd_bi(&s->rng); s->ana_to = rnd_bi(&s->rng); s->ana_t = 0; s->ana_lp = 0;
     }
-    float r = rnd_bi(&v->rng);
-    s->rand_ct = r * jc_random(TPv(u, t, TP_RANDOM));
+    s->rand_ct = rnd_bi(&v->rng) * jc_random(TPv(u, t, TP_RANDOM));
     s->drift_ofs = rnd_bi(&v->rng);
-    s->os_env = 1.0f; s->os_res1 = s->os_res2 = 0; s->os_ph = 0;
-    for (int k = 0; k < 2; k++) {
-        lfo_t *o = &s->lfo[k];
-        int key = TPi(u, t, k ? TP_L2_KEY : TP_L1_KEY);
-        o->ph = key ? 0 : u->lfo_free[t][k];
-        o->age = 0;
-        o->rng = v->rng ^ (unsigned)(k * 7919 + t * 104729);
-        o->sh = rnd_bi(&o->rng); o->from = o->sh; o->to = rnd_bi(&o->rng);
+    /* the pan this note gets: RND anywhere, ALT-L / ALT-R from side to side */
+    int pm = TPi(u, t, TP_PAN_MODE);
+    if (pm == PM_RND) s->pan_note = rnd_bi(&v->rng);
+    else if (pm == PM_ALTL || pm == PM_ALTR) {
+        float side = (u->alt[t] ? 1.0f : -1.0f) * (pm == PM_ALTL ? 1.0f : -1.0f);
+        s->pan_note = side * fabsf(jc_bip(TPv(u, t, TP_PAN)) > 0.02f ? fabsf(jc_bip(TPv(u, t, TP_PAN))) : 1.0f);
+        u->alt[t] ^= 1;
+    } else s->pan_note = 0;
+    /* TONE DELAY */
+    int mode = TPi(u, t, TP_TD_MODE);
+    float delay = jc_tdelay(TPv(u, t, TP_TD_TIME));
+    if (mode == TD_KOFFN || mode == TD_KOFFD) {
+        s->pending = 2;                       /* (until the key goes up) */
+        s->wait = delay * u->vsr;
+        s->ae.v = 0; s->ae.stage = ES_DONE;
+        return;
     }
+    s->pending = delay > 0.0005f && !was;
+    s->wait = s->pending ? delay * u->vsr : 0;
+    if (!s->pending) tone_fire(u, v, t, was);
 }
 
 /* --------------------------------------------------------------------------------- notes --- */
+static float voice_loudness(const voice_t *v)
+{
+    float lv = 0;
+    for (int t = 0; t < JN_NTONE; t++) if (v->t[t].on) lv += v->t[t].meter;
+    return lv;
+}
 static voice_t *find_voice(jn_t *u)
 {
-    voice_t *best = 0;
     for (int i = 0; i < JN_NVOICE; i++) if (!u->v[i].active) return &u->v[i];
-    /* none free: the quietest released one, else the oldest */
+    voice_t *best = 0;
+    /* first the voices whose keys are up: the quietest of them */
     float q = 1e9f;
     for (int i = 0; i < JN_NVOICE; i++) {
         voice_t *v = &u->v[i];
         if (v->gate || v->held_by_pedal || v->fade_step > 0) continue;
-        float lv = 0;
-        for (int t = 0; t < JN_NTONE; t++) if (v->t[t].on) lv += v->t[t].ae.v;
+        float lv = voice_loudness(v);
         if (lv < q) { q = lv; best = v; }
     }
     if (best) return best;
-    unsigned oldest = 0xffffffffu;
-    for (int i = 0; i < JN_NVOICE; i++)
-        if (u->v[i].fade_step <= 0 && u->v[i].age < oldest) { oldest = u->v[i].age; best = &u->v[i]; }
+    /* then, as VOICE PRIORITY says: LAST (the oldest goes) or LOUDEST (the quietest goes) */
+    if (Pi(u, P_PRIORITY) == VP_LOUDEST) {
+        for (int i = 0; i < JN_NVOICE; i++)
+            if (u->v[i].fade_step <= 0) { float lv = voice_loudness(&u->v[i]); if (lv < q) { q = lv; best = &u->v[i]; } }
+    } else {
+        unsigned oldest = 0xffffffffu;
+        for (int i = 0; i < JN_NVOICE; i++)
+            if (u->v[i].fade_step <= 0 && u->v[i].age < oldest) { oldest = u->v[i].age; best = &u->v[i]; }
+    }
     return best ? best : &u->v[0];
 }
 
-static void voice_begin(jn_t *u, voice_t *v, int note, float vel, int retrigger)
+static void voice_begin(jn_t *u, voice_t *v, int note, float vel, int retrigger, int held_before)
 {
     float from = u->last_note;
-    int porta = u->p[P_PORTA] > 0.5f, solo = u->p[P_KEYMODE] > 0.5f;
+    int porta = u->p[P_PORTA] > 0.5f, solo = u->p[P_SOLO] > 0.5f;
+    int legato_only = Pi(u, P_PORTA_MODE) == 1;
     v->note = note; v->vel = vel;
     v->glide_to = (float)note;
-    if (!porta || from < 0) v->glide = (float)note;
-    else if (!(solo && v->active)) v->glide = from;          /* (SOLO, a voice sounding: it glides on from where it is) */
+    int glide = porta && from >= 0 && (!legato_only || held_before);
+    if (!glide) v->glide = (float)note;
+    else if (!(solo && v->active)) v->glide = from;
+    /* TIME: every glide takes the same time; RATE: the same speed (semitones a second) */
+    float pt = jc_porta(u->p[P_PORTA_TIME]);
+    float dist = fabsf(v->glide_to - v->glide);
+    v->glide_rate = Pi(u, P_PORTA_TYPE) == 0 ? (dist > 0.01f ? dist / pt : 1e6f) : 12.0f / pt;
     if (!v->active) {
         for (int t = 0; t < JN_NTONE; t++) v->t[t].on = 0;
         v->drift = rnd_bi(&v->rng); v->drift_to = rnd_bi(&v->rng); v->drift_t = 0;
+        v->adrift = rnd_bi(&v->rng); v->adrift_to = rnd_bi(&v->rng);
     }
     v->active = 1; v->gate = 1; v->held_by_pedal = 0;
     v->age = ++u->age;
+    if (retrigger) v->held = 0;
     v->fade = 1.0f; v->fade_step = 0;
     for (int t = 0; t < JN_NTONE; t++) tone_start(u, v, t, retrigger);
     int any = 0;
@@ -252,65 +458,87 @@ static void voice_begin(jn_t *u, voice_t *v, int note, float vel, int retrigger)
     u->last_note = (float)note;
 }
 
+static void tone_release(jn_t *u, voice_t *v, int t)
+{
+    tone_t *s = &v->t[t];
+    if (!s->on) return;
+    int mode = TPi(u, t, TP_TD_MODE);
+    if (s->pending == 2) {
+        /* K-OFF: now it begins (after its delay); K-OFF D: as loud as the time held leaves it */
+        s->pending = s->wait > 0.5f ? 1 : 0;
+        s->auto_rel = 1;
+        if (mode == TD_KOFFD) s->dgain = expf(-v->held / 1.2f);
+        if (!s->pending) tone_fire(u, v, t, 0);
+        return;
+    }
+    if (s->pending) {
+        if (mode == TD_HOLD) { s->on = 0; return; }                    /* (let go too soon: it never sounds) */
+        if (mode == TD_PLAYMATE) { s->pending = 0; s->auto_rel = 1; tone_fire(u, v, t, 0); return; }
+        s->auto_rel = 1;                                                /* NORMAL: it still comes, then lets go */
+        return;
+    }
+    float T[4], L[4], note = (float)v->note, vc = vcurve(TPi(u, t, TP_VCURVE), v->vel);
+    env_times(u, t, 0, note, vc, T, L); env_release(&s->pe, T, L, u->vsr);
+    env_times(u, t, 1, note, vc, T, L); env_release(&s->fe, T, L, u->vsr);
+    env_times(u, t, 2, note, vc, T, L); env_release(&s->ae, T, L, u->vsr);
+}
+
 static void voice_release(jn_t *u, voice_t *v)
 {
     v->gate = 0;
-    if (u->sustain) { v->held_by_pedal = 1; return; }
-    float T[4], L[4];
-    for (int t = 0; t < JN_NTONE; t++) {
-        tone_t *s = &v->t[t];
-        if (!s->on) continue;
-        env_times(u, t, 0, (float)v->note, T, L); env_release(&s->pe, T, L, u->sr);
-        env_times(u, t, 1, (float)v->note, T, L); env_release(&s->fe, T, L, u->sr);
-        env_times(u, t, 2, (float)v->note, T, L); env_release(&s->ae, T, L, u->sr);
+    if (u->sustain) {
+        /* the pedal holds the tones whose HOLD CONTROL is on; the others go */
+        v->held_by_pedal = 1;
+        for (int t = 0; t < JN_NTONE; t++) if (!TPi(u, t, TP_HOLD)) tone_release(u, v, t);
+        return;
     }
+    for (int t = 0; t < JN_NTONE; t++) tone_release(u, v, t);
 }
 
-static int note_shift(const jn_t *u) { return ((int)lroundf(u->p[P_OCTAVE]) - 2) * 12; }
+static int note_shift(const jn_t *u) { return (Pi(u, P_OCTAVE) - 1) * 12; }
 
 void jn_note_on(jn_t *u, int note, float vel)
 {
     if (vel <= 0.0f) { jn_note_off(u, note); return; }
     note += note_shift(u);
     if (note < 0 || note > 127) return;
-    if (u->p[P_KEYMODE] > 0.5f) {
-        /* SOLO: one voice, the last key; legato: the envelopes go on while a key is held */
-        int legato = u->p[P_LEGATO] > 0.5f && u->nstack > 0;
+    if (u->p[P_SOLO] > 0.5f) {
+        int held = u->nstack > 0;
+        int legato = u->p[P_LEGATO] > 0.5f && held;
         if (u->nstack < 16) u->stack[u->nstack++] = note;
         voice_t *v = &u->v[0];
-        for (int i = 1; i < JN_NVOICE; i++) if (u->v[i].active) { u->v[i].fade_step = 1.0f / (0.004f * u->sr); u->v[i].steal_note = -1; }
-        voice_begin(u, v, note, vel, !(legato && v->active && v->gate));
+        for (int i = 1; i < JN_NVOICE; i++) if (u->v[i].active) { u->v[i].fade_step = 1.0f / (0.004f * u->vsr); u->v[i].steal_note = -1; }
+        voice_begin(u, v, note, vel, !(legato && v->active && v->gate), held);
         return;
     }
-    /* the same key again: its voice */
+    int held = 0;
+    for (int i = 0; i < JN_NVOICE; i++) held |= u->v[i].active && u->v[i].gate;
     for (int i = 0; i < JN_NVOICE; i++)
         if (u->v[i].active && u->v[i].note == note && u->v[i].fade_step <= 0) {
-            voice_begin(u, &u->v[i], note, vel, 1);
+            voice_begin(u, &u->v[i], note, vel, 1, held);
             return;
         }
     voice_t *v = find_voice(u);
     if (v->active) {
-        /* stolen: faded out in 3 ms, then the new note */
-        v->fade_step = 1.0f / (0.003f * u->sr);
+        v->fade_step = 1.0f / (0.003f * u->vsr);
         v->steal_note = note; v->steal_vel = vel;
         return;
     }
-    voice_begin(u, v, note, vel, 1);
+    voice_begin(u, v, note, vel, 1, held);
 }
 
 void jn_note_off(jn_t *u, int note)
 {
     note += note_shift(u);
-    if (u->p[P_KEYMODE] > 0.5f) {
+    if (u->p[P_SOLO] > 0.5f) {
         int k = -1;
         for (int i = 0; i < u->nstack; i++) if (u->stack[i] == note) k = i;
         if (k >= 0) { for (int i = k; i < u->nstack - 1; i++) u->stack[i] = u->stack[i + 1]; u->nstack--; }
         voice_t *v = &u->v[0];
         if (!v->active || v->note != note) return;
         if (u->nstack > 0) {
-            /* back to the key still held (legato, or retriggered) */
             int legato = u->p[P_LEGATO] > 0.5f;
-            voice_begin(u, v, u->stack[u->nstack - 1], v->vel, !legato);
+            voice_begin(u, v, u->stack[u->nstack - 1], v->vel, !legato, 1);
         } else voice_release(u, v);
         return;
     }
@@ -326,12 +554,17 @@ void jn_sustain(jn_t *u, int on)
     u->sustain = on;
     if (on) return;
     for (int i = 0; i < JN_NVOICE; i++)
-        if (u->v[i].active && u->v[i].held_by_pedal) { u->v[i].held_by_pedal = 0; voice_release(u, &u->v[i]); }
+        if (u->v[i].active && u->v[i].held_by_pedal) {
+            u->v[i].held_by_pedal = 0;
+            for (int t = 0; t < JN_NTONE; t++) if (TPi(u, t, TP_HOLD)) tone_release(u, &u->v[i], t);
+        }
 }
 void jn_bend(jn_t *u, float v) { u->bend = v; }
 void jn_modwheel(jn_t *u, float v) { u->mod = v; }
 void jn_pressure(jn_t *u, float v) { u->after = v; }
 void jn_expression(jn_t *u, float v) { u->expr = v; }
+void jn_breath(jn_t *u, float v) { u->breath = v; }
+void jn_foot(jn_t *u, float v) { u->foot = v; }
 void jn_brightness(jn_t *u, float v) { u->bright = v; }
 void jn_all_off(jn_t *u)
 {
@@ -342,32 +575,36 @@ void jn_all_off(jn_t *u)
 }
 
 /* ------------------------------------------------------------------------- the control rate --- */
-static float lfo_step(jn_t *u, tone_t *s, int t, int k, int n)
+static float lfo_step(jn_t *u, tone_t *s, int t, int k, int n, float rate_mul)
 {
     lfo_t *o = &s->lfo[k];
-    int base = k ? TP_L2_WAVE : TP_L1_WAVE;
-    int wave = TPi(u, t, base);
-    float rate = jc_lfo(TPv(u, t, base + 1)), delay = jc_lfo_delay(TPv(u, t, base + 2)), fade = jc_lfo_fade(TPv(u, t, base + 3));
-    int ofs = TPi(u, t, base + 4);
-    float dt = (float)n / u->sr;
+    int base = TP_LFO(k);
+    int wave = TPi(u, t, base + LF_WAVE);
+    float rate = jc_lfo(TPv(u, t, base + LF_RATE)) * rate_mul, delay = jc_lfo_delay(TPv(u, t, base + LF_DELAY));
+    float fade = jc_lfo_fade(TPv(u, t, base + LF_FADE));
+    int ofs = TPi(u, t, base + LF_OFS);
+    float dt = (float)n / u->vsr;
     o->age += dt;
-    float old = o->ph;
+    int half = o->ph < 0.5f;
     o->ph += rate * dt;
     int wrapped = 0;
     while (o->ph >= 1.0f) { o->ph -= 1.0f; wrapped = 1; }
-    (void)old;
+    if (wrapped || (half && o->ph >= 0.5f)) o->chaos = 3.91f * o->chaos * (1.0f - o->chaos);   /* CHS: a logistic map */
     if (wrapped) { o->from = o->to; o->to = rnd_bi(&o->rng); o->sh = rnd_bi(&o->rng); }
     float p = o->ph, w;
     switch (wave) {
     case LW_TRI: w = p < 0.5f ? p * 4 - 1 : 3 - p * 4; break;
+    case LW_SIN: w = sinf(TWO_PI * p); break;
     case LW_SAW: w = p * 2 - 1; break;
     case LW_SQU: w = p < 0.5f ? 1.0f : -1.0f; break;
+    case LW_TRP: { float tr = p < 0.5f ? p * 4 - 1 : 3 - p * 4; w = clampf(tr * 1.8f, -1, 1); break; }
     case LW_SH: w = o->sh; break;
-    default: { float x = p * p * (3 - 2 * p); w = o->from + (o->to - o->from) * x; break; }
+    case LW_CHS: o->out += (o->chaos * 2.0f - 1.0f - o->out) * 0.25f; w = o->out; break;
+    default: { float x = p * p * (3 - 2 * p); w = o->from + (o->to - o->from) * x; break; }   /* RND: smooth */
     }
     if (ofs == LO_PLUS) w = w * 0.5f + 0.5f;
     else if (ofs == LO_MINUS) w = w * 0.5f - 0.5f;
-    /* DELAY, then FADE (in: rises over its time, out: falls) */
+    /* DELAY, then FADE: in (> 0) or out (< 0) */
     float amt;
     if (o->age < delay) amt = fade < 0 ? 1.0f : 0.0f;
     else {
@@ -376,122 +613,164 @@ static float lfo_step(jn_t *u, tone_t *s, int t, int k, int n)
         else if (fade < -0.01f) amt = a >= -fade ? 0.0f : 1.0f - a / -fade;
         else amt = 1.0f;
     }
-    o->out = w * amt;
-    return o->out;
+    return w * amt;
 }
 
-static float ctl_src(const jn_t *u, const voice_t *v, int src)
+static float ctl_src(const jn_t *u, int src)
 {
     switch (src) {
     case CS_MOD: return u->mod;
     case CS_AFTER: return u->after;
     case CS_EXP: return u->expr;
-    case CS_VELO: return v->vel;
+    case CS_BREATH: return u->breath;
+    case CS_PBEND: return u->bend;
+    case CS_FOOT: return u->foot;
     default: return 0;
     }
 }
 
-static float vel_scale(float sens, float vel)
-{
-    if (sens >= 0) return (1.0f - sens) + sens * vel * vel * 1.15f;
-    float s = -sens, iv = 1.0f - vel;
-    return (1.0f - s) + s * iv * iv * 1.15f;
-}
-
-/* one tone's values for the next block */
 static void tone_control(jn_t *u, voice_t *v, int t, int n)
 {
     tone_t *s = &v->t[t];
-    float sr = u->sr, note = v->glide;
+    float sr = u->vsr, note = v->glide;
     float T[4], L[4];
-    /* the controls */
-    float c_pitch = 0, c_cut = 0, c_res = 0, c_lvl = 1, c_pl1 = 0, c_pl2 = 0, c_fl = 0, c_al = 0;
+    const jn_wave_t *wv = wave_of(u, t);
+    float vc = vcurve(TPi(u, t, TP_VCURVE), v->vel);
+    if (s->pending) {
+        s->a0 = s->a1 = 0;
+        s->meter = 0;
+        if (s->pending == 2) return;                                 /* (K-OFF: waiting for the key) */
+        s->wait -= (float)n;
+        if (s->wait > 0) return;
+        s->pending = 0;
+        tone_fire(u, v, t, 0);
+    }
+    /* the control matrix: two sources, each to four destinations */
+    float c_pitch = 0, c_cut = 0, c_res = 0, c_lvl = 1, c_pl[2] = { 0, 0 }, c_fl[2] = { 0, 0 }, c_al[2] = { 0, 0 };
+    float c_rate[2] = { 1, 1 };
     for (int c = 0; c < 2; c++) {
-        int src = TPi(u, t, c ? TP_C2_SRC : TP_C1_SRC);
-        if (src == CS_OFF) continue;
-        float x = ctl_src(u, v, src), a = TPv(u, t, c ? TP_C2_AMT : TP_C1_AMT);
-        switch (TPi(u, t, c ? TP_C2_DST : TP_C1_DST)) {
-        case CD_PITCH: c_pitch += x * jc_bip2(a) * 12.0f; break;
-        case CD_CUTOFF: c_cut += x * jc_bip(a) * 4.0f; break;
-        case CD_RES: c_res += x * jc_bip(a); break;
-        case CD_LEVEL: c_lvl *= 1.0f + x * jc_bip(a); break;
-        case CD_PLFO1: c_pl1 += x * jc_bip2(a) * 12.0f; break;
-        case CD_PLFO2: c_pl2 += x * jc_bip2(a) * 12.0f; break;
-        case CD_FLFO: c_fl += x * jc_bip(a) * 4.0f; break;
-        case CD_ALFO: c_al += x * jc_bip(a); break;
+        float x = ctl_src(u, Pi(u, c ? P_CSRC2 : P_CSRC1));
+        int base = c ? TP_C2_D1 : TP_C1_D1;
+        for (int d = 0; d < 4; d++) {
+            int dst = TPi(u, t, base + 2 * d);
+            if (dst == CD_OFF) continue;
+            float a = jc_bip(TPv(u, t, base + 2 * d + 1)), ax = a * x;
+            switch (dst) {
+            case CD_PITCH: c_pitch += jc_bip2(TPv(u, t, base + 2 * d + 1)) * x * 12.0f; break;
+            case CD_CUTOFF: c_cut += ax * 50.0f; break;
+            case CD_RES: c_res += ax; break;
+            case CD_LEVEL: c_lvl *= 1.0f + ax; break;
+            case CD_PLFO1: c_pl[0] += ax; break;
+            case CD_PLFO2: c_pl[1] += ax; break;
+            case CD_FLFO1: c_fl[0] += ax; break;
+            case CD_FLFO2: c_fl[1] += ax; break;
+            case CD_ALFO1: c_al[0] += ax; break;
+            case CD_ALFO2: c_al[1] += ax; break;
+            case CD_LFO1R: c_rate[0] *= powf(2.0f, ax * 3.0f); break;
+            case CD_LFO2R: c_rate[1] *= powf(2.0f, ax * 3.0f); break;
+            }
         }
     }
     if (c_lvl < 0) c_lvl = 0;
-    float l1 = lfo_step(u, s, t, 0, n), l2 = lfo_step(u, s, t, 1, n);
-    /* the envelopes */
-    env_times(u, t, 0, note, T, L); float pe = env_run(&s->pe, T, L, n, sr);
-    env_times(u, t, 1, note, T, L); float fe = env_run(&s->fe, T, L, n, sr);
-    env_times(u, t, 2, note, T, L); float ae = env_run(&s->ae, T, L, n, sr);
+    float lf[2] = { lfo_step(u, s, t, 0, n, c_rate[0]), lfo_step(u, s, t, 1, n, c_rate[1]) };
+    env_times(u, t, 0, note, vc, T, L); float pe = env_run(&s->pe, T, L, n, sr);
+    env_times(u, t, 1, note, vc, T, L); float fe = env_run(&s->fe, T, L, n, sr);
+    env_times(u, t, 2, note, vc, T, L); float ae = env_run(&s->ae, T, L, n, sr);
+    if (s->auto_rel && s->ae.stage == ES_SUS) {
+        /* (started with the key up: it lets go as soon as it reaches its sustain) */
+        s->auto_rel = 0;
+        env_times(u, t, 0, note, vc, T, L); env_release(&s->pe, T, L, sr);
+        env_times(u, t, 1, note, vc, T, L); env_release(&s->fe, T, L, sr);
+        env_times(u, t, 2, note, vc, T, L); env_release(&s->ae, T, L, sr);
+    }
     if (s->ae.stage == ES_DONE) { s->on = 0; return; }
+    float dt = (float)n / sr;
+    /* the wave's attack: its noise fades, its pitch settles */
+    const attack_t *a = &ATTACKS[wv->attack < NAT ? wv->attack : 0];
+    if (a->noise > 0) s->atk_env *= expf(-dt / (a->decay > 0.001f ? a->decay : 0.001f));
+    if (a->scoop_t > 0) s->scoop *= expf(-dt / a->scoop_t);
+    /* the analogue oscillators wander */
+    s->ana_t += dt * 0.9f;
+    if (s->ana_t >= 1.0f) { s->ana_t -= 1.0f; s->ana_drift = s->ana_to; s->ana_to = rnd_bi(&s->rng); }
+    float ana = s->ana_drift + (s->ana_to - s->ana_drift) * s->ana_t * s->ana_t * (3 - 2 * s->ana_t);
     /* the pitch */
     float analog = u->p[P_ANALOG];
     float drift = v->drift + (v->drift_to - v->drift) * v->drift_t;
-    float kf = JN_KF[TPi(u, t, TP_PKF)] / 100.0f;
+    int pk = TPi(u, t, TP_PKF);
+    float kf = JN_PKF[pk < 0 ? 0 : pk >= JN_NPKF ? JN_NPKF - 1 : pk] / 100.0f;
     float st = 60.0f + (note - 60.0f) * kf + jc_coarse(TPv(u, t, TP_COARSE)) + jc_fine(TPv(u, t, TP_FINE)) / 100.0f
-             + s->rand_ct / 100.0f + jc_tune(u->p[P_TUNE]) / 100.0f;
-    if (TPi(u, t, TP_BENDER)) {
-        static const float DN[11] = { 0, 1, 2, 3, 4, 5, 7, 12, 24, 36, 48 }, UP[8] = { 0, 1, 2, 3, 4, 5, 7, 12 };
-        int dn = (int)lroundf(u->p[P_BEND_DN]), up = (int)lroundf(u->p[P_BEND_UP]);
-        st += u->bend >= 0 ? u->bend * UP[up < 0 ? 0 : up > 7 ? 7 : up] : u->bend * DN[dn < 0 ? 0 : dn > 10 ? 10 : dn];
-        st += u->after * jc_at_bend(u->p[P_AT_BEND]);
-    }
-    float pv = jc_bip(TPv(u, t, TP_PE_VELO));
-    float pdepth = jc_pe_depth(TPv(u, t, TP_PE_DEPTH)) * vel_scale(pv, v->vel);
-    st += pe * pdepth + l1 * (jc_plfo(TPv(u, t, TP_P_LFO1)) + c_pl1) + l2 * (jc_plfo(TPv(u, t, TP_P_LFO2)) + c_pl2) + c_pitch;
+             + s->rand_ct / 100.0f + jc_tune(u->p[P_TUNE]) / 100.0f + s->scoop;
+    if (wv->kind == WK_ANALOG) st += ana * 0.035f;
+    if (TPi(u, t, TP_BENDER)) st += u->bend >= 0 ? u->bend * lroundf(u->p[P_BEND_UP] * 12.0f) : u->bend * lroundf(u->p[P_BEND_DN] * 48.0f);
+    float pdepth = (float)(TPi(u, t, TP_PE_DEPTH) - 12) / 12.0f * vel_scale(jc_bip(TPv(u, t, TP_PE_VELO)), vc);
+    st += jc_pitch_level(pe) * pdepth + c_pitch;
+    for (int k = 0; k < 2; k++) st += lf[k] * (jc_lfo_pitch(TPv(u, t, TP_LFO(k) + LF_PITCH)) + c_pl[k] * 2.0f);
     st += analog * (0.14f * drift + 0.05f * s->drift_ofs);
     float hz = 440.0f * powf(2.0f, (st - 69.0f) / 12.0f);
-    if (hz > sr * 0.45f) hz = sr * 0.45f;
-    if (hz < 1.0f) hz = 1.0f;
+    hz = clampf(hz, 1.0f, sr * 0.45f);
     s->inc0 = s->inc0 < 0 ? hz / sr : s->inc1;
     s->inc1 = hz / sr;
-    float lf = log2f(hz / 40.0f) + 1.0f;
-    if (sr < 44100.0f) lf += log2f(44100.0f / sr);
-    lf = lf < 0 ? 0 : lf > (float)(WT_LEVELS - 1) ? (float)(WT_LEVELS - 1) : lf;
-    s->lv0 = s->lv1 < 0 ? lf : s->lv1; s->lv1 = lf;
-    /* the TVF */
-    float fkf = JN_KF[TPi(u, t, TP_F_KF)] / 100.0f;
-    float fv = jc_bip(TPv(u, t, TP_F_VELO));
-    float oct = (note - 60.0f) / 12.0f * fkf + fe * jc_fe_depth(TPv(u, t, TP_F_ENV)) * vel_scale(fv, v->vel)
-              + (TPi(u, t, TP_F_LFOSEL) ? l2 : l1) * (jc_flfo(TPv(u, t, TP_F_LFO)) + c_fl) + c_cut
-              + (u->bright - 0.5f) * 4.0f + analog * 0.12f * drift;
-    float fc = jc_cutoff(TPv(u, t, TP_CUTOFF)) * powf(2.0f, oct);
-    if (fc > sr * 0.46f) fc = sr * 0.46f;
-    if (fc < 16.0f) fc = 16.0f;
-    float res = TPv(u, t, TP_RES) + c_res;
-    res = res < 0 ? 0 : res > 1 ? 1 : res;
+    /* the octave copy for this pitch (made for the output's rate: the voices' doubled one plays it with the same
+       headroom, the half-band filter takes away what lies above) */
+    float lv = log2f(hz / 40.0f) + 1.0f;
+    if (u->sr < 44100.0f) lv += log2f(44100.0f / u->sr);
+    lv = clampf(lv, 0, (float)(WT_LEVELS - 1));
+    s->lv0 = s->lv1 < 0 ? lv : s->lv1; s->lv1 = lv;
+    /* FM: the indexes fall away */
+    if (wv->kind == WK_FM) {
+        float d = wv->c > 0.01f ? wv->c : 0.01f;
+        s->fm1 *= expf(-dt / d); s->fm2 *= expf(-dt / (d * 0.05f + 0.01f));
+    }
+    /* the TVF, in the cutoff's units (10 a an octave) */
+    float units = TPv(u, t, TP_CUTOFF) * 100.0f
+                + jc_kf_cut(TPv(u, t, TP_F_KF)) * (note - 60.0f) / 12.0f * 10.0f
+                + fe * jc_bip(TPv(u, t, TP_F_ENV)) * 100.0f * vel_scale(jc_bip(TPv(u, t, TP_F_VELO)), vc)
+                + c_cut + (u->bright - 0.5f) * 50.0f + analog * 1.2f * drift;
+    for (int k = 0; k < 2; k++) units += lf[k] * (jc_bip(TPv(u, t, TP_LFO(k) + LF_TVF)) + c_fl[k]) * 30.0f;
+    float fc = clampf(jc_cutoff_hz(units), 16.0f, 21000.0f);
+    float res = clampf(TPv(u, t, TP_RES) + c_res, 0, 1);
     s->g0 = s->g1 > 0 ? s->g1 : tanf(PI * fc / sr);
     s->g1 = tanf(PI * fc / sr);
-    s->k = 1.414f * (1.0f - 0.972f * powf(res, 0.85f));
+    s->k = 1.414f * (1.0f - 0.975f * powf(res, 0.8f));
     /* the TVA */
     float lvl = TPv(u, t, TP_LEVEL);
-    float amp = lvl * lvl * ae * ae * vel_scale(jc_bip(TPv(u, t, TP_VELO)), v->vel) * c_lvl;
+    float amp = lvl * lvl * jc_tva_level(ae) * vel_scale(jc_bip(TPv(u, t, TP_VELO)), vc) * c_lvl * s->vgain * s->dgain;
     {
         int dir = TPi(u, t, TP_BIAS_DIR);
-        float pt = (float)jc_note(TPv(u, t, TP_BIAS_PT)), bl = jc_bip(TPv(u, t, TP_BIAS_LVL));
+        float pt = (float)jc_note(TPv(u, t, TP_BIAS_PT)), bl = (float)(TPi(u, t, TP_BIAS_LVL) - 10);
         float d = ((float)v->note - pt) / 12.0f;
         float o = dir == BD_UPPER ? (d > 0 ? d : 0) : dir == BD_LOWER ? (d < 0 ? -d : 0) : fabsf(d);
-        if (o > 0 && bl != 0) {
-            float db = bl * 6.0f * o;
-            if (db < -60) db = -60;
-            if (db > 12) db = 12;
-            amp *= powf(10.0f, db / 20.0f);
-        }
+        if (o > 0 && fabsf(bl) > 0.5f) amp *= powf(10.0f, clampf(bl * 1.5f * o, -60, 12) / 20.0f);
     }
-    float al = (TPi(u, t, TP_A_LFOSEL) ? l2 : l1) * (jc_bip(TPv(u, t, TP_A_LFO)) + c_al);
-    amp *= 1.0f + al * 0.9f < 0 ? 0 : 1.0f + al * 0.9f;
-    float pan = jc_bip(TPv(u, t, TP_PAN)) + jc_bip(TPv(u, t, TP_PAN_KF)) * ((float)v->note - 60.0f) / 48.0f + jc_bip(u->p[P_PAN]);
-    pan = pan < -1 ? -1 : pan > 1 ? 1 : pan;
-    float aL = amp * cosf((pan + 1.0f) * PI * 0.25f) * 1.4142f, aR = amp * sinf((pan + 1.0f) * PI * 0.25f) * 1.4142f;
-    s->aL0 = s->aL1; s->aR0 = s->aR1;
-    s->aL1 = aL; s->aR1 = aR;
+    for (int k = 0; k < 2; k++) {
+        float al = lf[k] * (jc_bip(TPv(u, t, TP_LFO(k) + LF_TVA)) + c_al[k]);
+        float m = 1.0f + al * 0.9f;
+        amp *= m < 0 ? 0 : m;
+    }
+    float adr = v->adrift + (v->adrift_to - v->adrift) * v->drift_t;   /* (ANALOG FEEL moves the level too) */
+    amp *= 1.0f + analog * 0.13f * adr;
+    /* the pan */
+    int pm = TPi(u, t, TP_PAN_MODE), pkf = TPi(u, t, TP_PAN_KF);
+    static const float PKF[15] = { -100, -70, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 70, 100 };
+    float pan = (pm == PM_PAN ? jc_bip(TPv(u, t, TP_PAN)) : s->pan_note)
+              + PKF[pkf < 0 ? 0 : pkf > 14 ? 14 : pkf] / 100.0f * ((float)v->note - 64.0f) / 32.0f + jc_bip(u->p[P_PAN]);
+    pan = clampf(pan, -1, 1);
+    s->pl = cosf((pan + 1.0f) * PI * 0.25f) * 1.4142f;
+    s->pr = sinf((pan + 1.0f) * PI * 0.25f) * 1.4142f;
+    s->a0 = s->a1; s->a1 = amp;
     s->meter = amp;
-    /* the X-MOD's index follows the modulating tone's TVA */
-    s->xmod_amt = lvl * ae;
+    if (a->noise > 0) {
+        float fh = a->hz > 0 ? a->hz : a->ratio * hz;
+        s->atk_g = tanf(PI * clampf(fh, 40.0f, sr * 0.4f) / sr);
+    }
+    if (wv->breath > 0 || wv->kind == WK_NOISE) {
+        float bh = wv->kind == WK_NOISE ? hz : 2600.0f;
+        if (wv->kind == WK_NOISE && wv->spec == 6) {
+            s->wind += dt * 0.15f;
+            bh = 300.0f * powf(12.0f, 0.5f + 0.5f * sinf(TWO_PI * s->wind) * sinf(TWO_PI * s->wind * 0.37f + 1.0f));
+        }
+        s->br_g = tanf(PI * clampf(bh, 30.0f, sr * 0.4f) / sr);
+    }
 }
 
 /* --------------------------------------------------------------------------- the samples --- */
@@ -503,200 +782,408 @@ static inline float table_read(const float *tb, float ph)
     i &= WT_LEN - 1;
     return tb[i] + (tb[(i + 1) & (WT_LEN - 1)] - tb[i]) * f;
 }
-
-/* one sample of tone s's wave at phase step inc (phase offset pm for the X-MOD) */
-static float wave_sample(tone_t *s, int wave, float inc, float lv, float pm, int *wrapped)
+static inline float table2(int spec, float lv, float ph)
 {
-    float y;
+    int k = (int)lv;
+    float f = lv - (float)k;
+    float y = table_read(jn_table(spec, k), ph);
+    if (f > 0.001f && k + 1 < WT_LEVELS) y += (table_read(jn_table(spec, k + 1), ph) - y) * f;
+    return y;
+}
+static inline float wrap1(float p) { return p - floorf(p); }
+static inline float blep(float t, float dt)
+{
+    if (t < dt) { t /= dt; return t + t - t * t - 1.0f; }
+    if (t > 1.0f - dt) { t = (t - 1.0f) / dt; return t * t + t + t + 1.0f; }
+    return 0.0f;
+}
+/* a band-pass of noise (the state-variable filter's band output) */
+static inline float band(float *c1, float *c2, float g, float k, float x)
+{
+    float v1 = (*c1 + g * (x - *c2 - k * *c1)) / (1 + g * (g + k));
+    float v2 = *c2 + g * v1;
+    *c1 = 2 * v1 - *c1; *c2 = 2 * v2 - *c2;
+    return v1;
+}
+
+static float wave_sample(tone_t *s, const jn_wave_t *w, float inc, float lv, float pm, int *wrapped, float vsr)
+{
     s->ph += inc;
     *wrapped = 0;
     if (s->ph >= 1.0f) { s->ph -= 1.0f; *wrapped = 1; }
-    if (wave < JN_NTABLE) {
-        int k = (int)lv;
-        float f = lv - (float)k;
-        float ph = s->ph + pm;
-        ph -= floorf(ph);
-        const float *a = jn_wave(wave, k);
-        y = table_read(a, ph);
-        if (f > 0.001f && k + 1 < WT_LEVELS) y += (table_read(jn_wave(wave, k + 1), ph) - y) * f;
-        if (wave == WV_FATSAW || wave == WV_STRINGS) {
-            /* three detuned copies (the JD's fat and ensemble waves) */
-            float d = wave == WV_FATSAW ? 0.0085f : 0.0045f;
-            s->ph2 += inc * (1.0f + d); if (s->ph2 >= 1) s->ph2 -= 1;
-            s->ph3 += inc * (1.0f - d * 0.93f); if (s->ph3 >= 1) s->ph3 -= 1;
-            float p2 = s->ph2 + pm, p3 = s->ph3 + pm;
-            p2 -= floorf(p2); p3 -= floorf(p3);
-            y = 0.5f * y + 0.38f * table_read(a, p2) + 0.38f * table_read(a, p3);
+    switch (w->kind) {
+    case WK_TABLE: {
+        float y;
+        if (w->voices <= 1) y = table2(w->spec, lv, wrap1(s->ph + pm));
+        else {
+            /* an ensemble: each voice its own detune and its own slow vibrato - the section, the choir */
+            int nv = w->voices > NENS ? NENS : w->voices;
+            float cents = w->spread, sum = 0;
+            for (int k = 0; k < nv; k++) {
+                s->ens_lfo[k] += s->ens_rate[k] / vsr; if (s->ens_lfo[k] >= 1) s->ens_lfo[k] -= 1;
+                float det = (k == 0 ? 0.0f : ((float)((k + 1) / 2) / (float)((nv - 1) / 2 + 1)) * ((k & 1) ? 1.0f : -1.0f)
+                             + 0.15f * s->ens_det[k]) * cents;
+                float vib = 0.0022f * sinf(TWO_PI * s->ens_lfo[k]);
+                s->ens_ph[k] += inc * (1.0f + det * 0.000578f + vib); s->ens_ph[k] -= floorf(s->ens_ph[k]);
+                sum += table2(w->spec, lv, wrap1(s->ens_ph[k] + pm));
+            }
+            y = sum / sqrtf((float)nv) * 0.85f;
+        }
+        if (w->breath > 0) {
+            float n = rnd_bi(&s->rng);
+            y += band(&s->br1, &s->br2, s->br_g, 1.2f, n) * w->breath * 2.0f;
         }
         return y;
     }
-    float w = rnd_bi(&s->rng);
-    switch (wave) {
-    case WV_NOISE: return w * 0.7f;
-    case WV_PINK: {
-        float *b = s->pk;
-        b[0] = 0.99886f * b[0] + w * 0.0555179f; b[1] = 0.99332f * b[1] + w * 0.0750759f;
-        b[2] = 0.96900f * b[2] + w * 0.1538520f; b[3] = 0.86650f * b[3] + w * 0.3104856f;
-        b[4] = 0.55000f * b[4] + w * 0.5329522f; b[5] = -0.7616f * b[5] - w * 0.0168980f;
-        float p = b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + w * 0.5362f;
-        b[6] = w * 0.115926f;
-        return p * 0.18f;
+    case WK_ANALOG: {
+        float t = s->ph, o;
+        if (w->spec == 0) o = 2.0f * t - 1.0f - blep(t, inc);
+        else {
+            float duty = w->spec == 1 ? 0.5f : 0.25f;
+            o = (t < duty ? 1.0f : -1.0f) + blep(t, inc) - blep(wrap1(t + 1.0f - duty), inc);
+            o *= 0.8f;
+        }
+        s->ana_lp += (o - s->ana_lp) * 0.62f;                       /* (the circuit rounds the edge a little) */
+        return s->ana_lp;
     }
-    case WV_BREATH: {
-        /* noise through a resonator at the note, and a little of the note itself */
-        float g = tanf(PI * (inc < 0.45f ? inc : 0.45f)), k = 0.25f;
-        float v1 = (s->os_res1 + g * (w - s->os_res2 - k * s->os_res1)) / (1 + g * (g + k));
-        float v2 = s->os_res2 + g * v1;
-        s->os_res1 = 2 * v1 - s->os_res1; s->os_res2 = 2 * v2 - s->os_res2;
-        return v1 * 0.6f + 0.25f * sinf(TWO_PI * s->ph);
+    case WK_MODAL: {
+        float y = 0;
+        for (int k = 0; k < s->nmp; k++) {
+            float r = inc * s->mr[k];
+            if (r >= 0.24f) continue;                                /* (above the voices' band) */
+            s->mp[k] += r; s->mp[k] -= floorf(s->mp[k]);
+            s->me[k] *= s->md[k];
+            y += sinf(TWO_PI * (s->mp[k] + pm)) * s->ma[k] * s->me[k];
+        }
+        return y * 0.8f;
     }
-    case WV_PICK: {
-        s->os_env *= 0.9975f;
-        float hp = w - s->os_res1; s->os_res1 = w;
-        return (hp * 0.6f + (s->ph < 0.5f ? 0.4f : -0.4f)) * s->os_env * s->os_env;
+    case WK_PLUCK: {
+        float len = 1.0f / (inc > 1e-5f ? inc : 1e-5f);
+        if (len > KS_MAX - 3) len = KS_MAX - 3;
+        float rp = (float)s->ks_w - len;
+        while (rp < 0) rp += KS_MAX;
+        int i0 = (int)rp;
+        float f = rp - (float)i0;
+        i0 %= KS_MAX;
+        int i1 = (i0 + 1) % KS_MAX;
+        float x = s->ks[i0] + (s->ks[i1] - s->ks[i0]) * f;
+        s->ks_lp += (x - s->ks_lp) * s->ks_damp;
+        s->ks[s->ks_w] = s->ks_lp * s->ks_gl;
+        if (++s->ks_w >= KS_MAX) s->ks_w = 0;
+        s->ks_hp += (x - s->ks_hp) * 0.002f;
+        return (x - s->ks_hp) * w->c;
     }
-    case WV_HAMMER: {
-        s->os_env *= 0.9992f;
-        s->os_res1 += (w - s->os_res1) * 0.08f;
-        return (sinf(TWO_PI * s->ph) * 0.8f + s->os_res1 * 2.0f) * s->os_env * s->os_env;
+    case WK_FM: {
+        float vv = 0.35f + 0.65f * s->vel;
+        if (w->spec == 1) {
+            /* the FM tine piano: a 1:1 pair (its index falling slowly), a 1:14 tine (gone in a moment); struck hard, it barks */
+            float body = sinf(TWO_PI * (s->ph + pm) + (0.25f + w->b * s->fm1 * vv) * sinf(TWO_PI * s->ph));
+            s->ph2 += inc * 14.0f; s->ph2 -= floorf(s->ph2);
+            float tine = sinf(TWO_PI * s->ph + 2.6f * s->fm2 * vv * sinf(TWO_PI * s->ph2)) * s->fm2;
+            return 0.75f * body + 0.45f * tine * vv;
+        }
+        s->ph2 += inc * w->a; s->ph2 -= floorf(s->ph2);
+        float y = sinf(TWO_PI * (s->ph + pm) + w->b * s->fm1 * vv * sinf(TWO_PI * s->ph2));
+        if (w->spec == 2) {                                         /* a bell: a second, inharmonic partial */
+            s->ph3 += inc * 2.76f; s->ph3 -= floorf(s->ph3);
+            y = 0.7f * y + 0.3f * sinf(TWO_PI * s->ph3) * s->fm2;
+        } else if (w->spec == 3) {                                  /* glass: a 1:3 shimmer at the start */
+            s->ph3 += inc * 3.0f; s->ph3 -= floorf(s->ph3);
+            y = 0.8f * y + 0.25f * sinf(TWO_PI * s->ph + 1.5f * s->fm2 * sinf(TWO_PI * s->ph3));
+        }
+        return y;
     }
-    default: {                                   /* CHIFF: breath at twice the note, a short puff */
-        s->os_env *= 0.9988f;
-        float g = tanf(PI * (inc * 2 < 0.45f ? inc * 2 : 0.45f)), k = 0.5f;
-        float v1 = (s->os_res1 + g * (w - s->os_res2 - k * s->os_res1)) / (1 + g * (g + k));
-        float v2 = s->os_res2 + g * v1;
-        s->os_res1 = 2 * v1 - s->os_res1; s->os_res2 = 2 * v2 - s->os_res2;
-        return v1 * 1.2f * s->os_env;
+    case WK_NOISE: {
+        float n = rnd_bi(&s->rng);
+        switch (w->spec) {
+        case 0: return n * 0.7f;
+        case 1: {
+            float *b = s->pk;
+            b[0] = 0.99886f * b[0] + n * 0.0555179f; b[1] = 0.99332f * b[1] + n * 0.0750759f;
+            b[2] = 0.96900f * b[2] + n * 0.1538520f; b[3] = 0.86650f * b[3] + n * 0.3104856f;
+            b[4] = 0.55000f * b[4] + n * 0.5329522f; b[5] = -0.7616f * b[5] - n * 0.0168980f;
+            float p = b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + n * 0.5362f;
+            b[6] = n * 0.115926f;
+            return p * 0.18f;
+        }
+        case 2: return band(&s->br1, &s->br2, s->br_g, w->breath, n) * 0.9f + 0.2f * sinf(TWO_PI * s->ph);
+        case 6: return band(&s->br1, &s->br2, s->br_g, w->breath, n) * 1.1f;
+        case 7: {                                                   /* metal: square waves at odd ratios, as a cymbal's */
+            static const float R[6] = { 1.0f, 1.342f, 1.2312f, 1.6532f, 1.9523f, 2.1523f };
+            float y = 0;
+            for (int k = 0; k < 6; k++) { s->ens_ph[k] += inc * R[k] * 8.0f; s->ens_ph[k] -= floorf(s->ens_ph[k]); y += s->ens_ph[k] < 0.5f ? 1 : -1; }
+            float hp = y - s->os_res1; s->os_res1 = y;
+            return hp * 0.15f + n * 0.08f;
+        }
+        case 3: { s->os_env *= 0.99875f; float hp = n - s->os_res1; s->os_res1 = n;
+            return (hp * 0.6f + (s->ph < 0.5f ? 0.4f : -0.4f)) * s->os_env * s->os_env; }
+        case 4: { s->os_env *= 0.9996f; s->os_res1 += (n - s->os_res1) * 0.04f;
+            return (sinf(TWO_PI * s->ph) * 0.8f + s->os_res1 * 2.0f) * s->os_env * s->os_env; }
+        case 5: { s->os_env *= 0.9994f;
+            float g = tanf(PI * (inc * 2 < 0.45f ? inc * 2 : 0.45f));
+            return band(&s->os_res1, &s->os_res2, g, w->breath, n) * 1.2f * s->os_env; }
+        case 8: { s->os_env *= 0.99985f;
+            float g = tanf(PI * (inc * 6 < 0.45f ? inc * 6 : 0.45f));
+            return band(&s->os_res1, &s->os_res2, g, w->breath, n) * s->os_env * (0.6f + 0.4f * sinf(TWO_PI * s->ph)); }
+        default: {                                                  /* a clap: three quick bursts, a tail */
+            s->os_env += 1.0f / vsr;
+            float t = s->os_env - 1.0f, e = 0;
+            for (int k = 0; k < 3; k++) { float d = t - 0.011f * (float)k; if (d >= 0) e += expf(-d / 0.004f); }
+            if (t > 0.03f) e += 0.6f * expf(-(t - 0.03f) / 0.09f);
+            float g = tanf(PI * 1100.0f / vsr);
+            return band(&s->os_res1, &s->os_res2, g, 0.6f, n) * e * 1.4f;
+        }
+        }
     }
     }
+    return 0;
 }
 
-/* the TVF: a state-variable filter (12 dB), a little saturation at its input */
+/* the TVF: a state-variable filter, its resonance as the JD's: a clean peak that sings, and pushed hard on a loud
+ * wave or a chord the digital filter runs out of headroom and breaks up - it bites (the JD-990's resonance clips
+ * above about 40 with chords). LPF and HPF a second stage before it (24 dB), BPF one (12 dB). */
+static inline float svf(float *c1, float *c2, float g, float k, float x, float *bp)
+{
+    float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+    float v3 = x - *c2;
+    float v1 = a1 * *c1 + a2 * v3;
+    float v2 = *c2 + a2 * *c1 + a3 * v3;
+    *c1 = 2.0f * v1 - *c1;
+    *c2 = 2.0f * v2 - *c2;
+    *bp = v1;
+    return v2;
+}
+static inline float jd_clip(float x)
+{
+    float a = fabsf(x);
+    if (a < 1.1f) return x;
+    float y = 1.1f + (a - 1.1f) * 0.3f;
+    if (y > 1.6f) y = 1.6f;
+    return x < 0 ? -y : y;
+}
 static inline float tvf(tone_t *s, int mode, float g, float x)
 {
-    float k = s->k;
-    x = x * 0.9f;
-    float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
-    float v3 = x - s->ic2;
-    float v1 = a1 * s->ic1 + a2 * v3;
-    float v2 = s->ic2 + a2 * s->ic1 + a3 * v3;
-    s->ic1 = 2.0f * v1 - s->ic1;
-    s->ic2 = 2.0f * v2 - s->ic2;
-    s->ic1 = s->ic1 > 4.0f ? 4.0f : s->ic1 < -4.0f ? -4.0f : s->ic1;
-    if (mode == FM_LPF) return v2;
-    if (mode == FM_BPF) return v1 * (k < 0.5f ? 1.0f : k * 2.0f);
-    return x - k * v1 - v2;
+    float k = s->k, bp, y;
+    if (mode != FM_BPF) {
+        float b1, lp1 = svf(&s->jc1, &s->jc2, g, 1.414f, x, &b1);
+        float in2 = mode == FM_LPF ? lp1 : x - 1.414f * b1 - lp1;
+        float lp = svf(&s->ic1, &s->ic2, g, k, in2, &bp);
+        y = mode == FM_LPF ? lp : in2 - k * bp - lp;
+    } else {
+        svf(&s->ic1, &s->ic2, g, k, x, &bp);
+        y = bp * (k < 0.5f ? 1.0f : k * 2.0f);
+    }
+    s->ic1 = clampf(s->ic1, -6.0f, 6.0f);
+    return jd_clip(y);
 }
+
+static const float FXM_R[8] = { 1.0f, 2.0f, 3.0f, 4.0f, 1.5f, 2.5f, 5.5f, 7.9f };
 
 static void voice_render(jn_t *u, voice_t *v, float *L, float *R, int n)
 {
-    int st_ab = (int)lroundf(u->p[P_STRUCT_AB]), st_cd = (int)lroundf(u->p[P_STRUCT_CD]);
-    int wave[JN_NTONE], mode[JN_NTONE];
-    for (int t = 0; t < JN_NTONE; t++) { wave[t] = TPi(u, t, TP_WAVE); mode[t] = TPi(u, t, TP_F_MODE); }
-    float inv = 1.0f / (float)n;
+    int st_pair[2] = { Pi(u, P_STRUCT_AB), Pi(u, P_STRUCT_CD) };
+    const jn_wave_t *wv[JN_NTONE];
+    int mode[JN_NTONE], slave[JN_NTONE];
+    float fxd[JN_NTONE], fxr[JN_NTONE], atk[JN_NTONE];
+    int master = u->p[P_SOLO] > 0.5f ? Pi(u, P_SYNC_MASTER) - 1 : -1;
+    for (int t = 0; t < JN_NTONE; t++) {
+        wv[t] = wave_of(u, t); mode[t] = TPi(u, t, TP_F_MODE);
+        float d = TPv(u, t, TP_FXM_DEPTH);
+        fxd[t] = d * d * 0.45f;
+        int c = TPi(u, t, TP_FXM_COLOR);
+        fxr[t] = FXM_R[c < 0 ? 0 : c > 7 ? 7 : c];
+        atk[t] = ATTACKS[wv[t]->attack < NAT ? wv[t]->attack : 0].noise;
+        slave[t] = master >= 0 && t != master && TPi(u, t, TP_SYNC);
+    }
+    float inv = 1.0f / (float)n, vsr = u->vsr;
     for (int i = 0; i < n; i++) {
         float x = (float)i * inv;
         float fade = v->fade;
         if (v->fade_step > 0) { v->fade -= v->fade_step; if (v->fade < 0) v->fade = 0; }
-        for (int pr = 0; pr < 2; pr++) {
-            int ta = pr * 2, tb = ta + 1, st = pr ? st_cd : st_ab;
-            tone_t *A = &v->t[ta], *B = &v->t[tb];
-            float ya = 0, yb = 0;
-            int wa = 0, wb;
-            if (A->on) ya = wave_sample(A, wave[ta], A->inc0 + (A->inc1 - A->inc0) * x, A->lv0 + (A->lv1 - A->lv0) * x, 0, &wa);
-            if (B->on) {
-                float pm = 0;
-                if (A->on && st == ST_XMOD) pm = ya * A->xmod_amt * 0.6f;
-                if (A->on && wa && (st == ST_SYNC || st == ST_SYNCRING)) {
-                    float ainc = A->inc0 + (A->inc1 - A->inc0) * x, binc = B->inc0 + (B->inc1 - B->inc0) * x;
-                    B->ph = ainc > 0 ? A->ph * binc / ainc : 0;
-                }
-                yb = wave_sample(B, wave[tb], B->inc0 + (B->inc1 - B->inc0) * x, B->lv0 + (B->lv1 - B->lv0) * x, pm, &wb);
-                if (A->on && (st == ST_RING || st == ST_SYNCRING)) yb *= ya * 1.4f;
+        float w[JN_NTONE] = { 0, 0, 0, 0 };
+        int on[JN_NTONE];
+        /* the WGs (the sync master first, so its slaves can follow it this very sample) */
+        int order[JN_NTONE] = { 0, 1, 2, 3 };
+        if (master > 0) { order[0] = master; order[master] = 0; }
+        int mwrap = 0;
+        float mph = 0, minc = 1;
+        for (int q = 0; q < JN_NTONE; q++) {
+            int t = order[q];
+            tone_t *s = &v->t[t];
+            on[t] = s->on && !s->pending;
+            if (!on[t]) continue;
+            float inc = s->inc0 + (s->inc1 - s->inc0) * x;
+            if (slave[t] && mwrap) s->ph = minc > 0 ? mph * inc / minc : 0;
+            /* FXM: the wave's frequency moved by itself, at its colour's ratio */
+            float pm = fxd[t] > 0 ? fxd[t] * (0.6f * s->last + 0.4f * (wrap1(s->ph * fxr[t]) < 0.5f ? 1.0f : -1.0f)) : 0;
+            int wr;
+            float y = wave_sample(s, wv[t], inc, s->lv0 + (s->lv1 - s->lv0) * x, pm, &wr, vsr);
+            if (atk[t] > 0 && s->atk_env > 0.0005f) {
+                float nz = rnd_bi(&s->rng);
+                y += band(&s->atk1, &s->atk2, s->atk_g, 1.0f, nz) * atk[t] * 2.2f * s->atk_env;
             }
-            float ys[2] = { ya, yb };
-            tone_t *ts[2] = { A, B };
-            for (int q = 0; q < 2; q++) {
-                tone_t *s = ts[q];
-                if (!s->on) continue;
-                float g = s->g0 + (s->g1 - s->g0) * x;
-                float y = tvf(s, mode[ta + q], g, ys[q]);
-                float al = s->aL0 + (s->aL1 - s->aL0) * x, ar = s->aR0 + (s->aR1 - s->aR0) * x;
-                L[i] += y * al * fade;
-                R[i] += y * ar * fade;
-            }
+            s->last = y;
+            w[t] = y;
+            if (t == master) { mwrap = wr; mph = s->ph; minc = inc; }
         }
+        float outL = 0, outR = 0;
+        for (int pr = 0; pr < 2; pr++) {
+            int ta = pr * 2, tb = ta + 1;
+            tone_t *A = &v->t[ta], *B = &v->t[tb];
+            float ampA = A->a0 + (A->a1 - A->a0) * x, ampB = B->a0 + (B->a1 - B->a0) * x;
+            float gA = A->g0 + (A->g1 - A->g0) * x, gB = B->g0 + (B->g1 - B->g0) * x;
+            int st = on[ta] && on[tb] ? st_pair[pr] : ST_TYPE1;      /* (one of the pair off: the other alone) */
+            float y;
+            switch (st) {
+            case ST_TYPE2:                                           /* A + B into both filters, B's TVA */
+                y = tvf(B, mode[tb], gB, tvf(A, mode[ta], gA, w[ta] * ampA + w[tb])) * ampB;
+                break;
+            case ST_TYPE3:                                           /* the ring before the filters */
+                y = tvf(B, mode[tb], gB, tvf(A, mode[ta], gA, w[ta] * ampA * w[tb] * 1.6f)) * ampB;
+                break;
+            case ST_TYPE4:                                           /* the ring and B */
+                y = tvf(B, mode[tb], gB, tvf(A, mode[ta], gA, w[ta] * ampA * w[tb] * 1.6f + w[tb])) * ampB * 0.75f;
+                break;
+            case ST_TYPE5: case ST_TYPE6: {                          /* the ring after the filters */
+                float fa = tvf(A, mode[ta], gA, w[ta]) * ampA, fb = tvf(B, mode[tb], gB, w[tb]);
+                y = (fa * fb * 1.6f + (st == ST_TYPE6 ? fb : 0)) * ampB;
+                break;
+            }
+            default: {
+                if (on[ta]) { float ya = tvf(A, mode[ta], gA, w[ta]) * ampA; outL += ya * A->pl; outR += ya * A->pr; }
+                if (on[tb]) { float yb = tvf(B, mode[tb], gB, w[tb]) * ampB; outL += yb * B->pl; outR += yb * B->pr; }
+                continue;
+            }
+            }
+            outL += y * B->pl; outR += y * B->pr;                    /* (the pair leaves through B's TVA, B's pan) */
+        }
+        L[i] += outL * fade;
+        R[i] += outR * fade;
     }
 }
 
-void jn_render(jn_t *u, float *l, float *r, int n)
+/* the voices (n samples at the voices' rate) */
+static void render_voices(jn_t *u, float *l, float *r, int n)
 {
     memset(l, 0, sizeof(float) * (size_t)n);
     memset(r, 0, sizeof(float) * (size_t)n);
     int pos = 0;
     while (pos < n) {
         int m = n - pos < CR ? n - pos : CR;
-        float dt = (float)m / u->sr;
+        float dt = (float)m / u->vsr;
         for (int t = 0; t < JN_NTONE; t++)
             for (int k = 0; k < 2; k++) {
-                float rate = jc_lfo(TPv(u, t, k ? TP_L2_RATE : TP_L1_RATE));
+                float rate = jc_lfo(TPv(u, t, TP_LFO(k) + LF_RATE));
                 u->lfo_free[t][k] += rate * dt;
                 u->lfo_free[t][k] -= floorf(u->lfo_free[t][k]);
             }
-        /* portamento */
-        float porta = jc_porta(u->p[P_PORTA_TIME]);
-        float gstep = 12.0f * dt / (porta > 0.001f ? porta : 0.001f);
         for (int i = 0; i < JN_NVOICE; i++) {
             voice_t *v = &u->v[i];
             if (!v->active) continue;
+            float gstep = v->glide_rate * dt;
             if (v->glide < v->glide_to) { v->glide += gstep; if (v->glide > v->glide_to) v->glide = v->glide_to; }
             else if (v->glide > v->glide_to) { v->glide -= gstep; if (v->glide < v->glide_to) v->glide = v->glide_to; }
-            /* ANALOG FEEL: a slow wander, for each voice its own */
+            v->held += dt;
             v->drift_t += dt * 0.7f;
-            if (v->drift_t >= 1.0f) { v->drift_t -= 1.0f; v->drift = v->drift_to; v->drift_to = rnd_bi(&v->rng); }
+            if (v->drift_t >= 1.0f) {
+                v->drift_t -= 1.0f; v->drift = v->drift_to; v->drift_to = rnd_bi(&v->rng);
+                v->adrift = v->adrift_to; v->adrift_to = rnd_bi(&v->rng);
+            }
             int any = 0;
             for (int t = 0; t < JN_NTONE; t++)
                 if (v->t[t].on) { tone_control(u, v, t, m); any |= v->t[t].on; }
             if (!any) { v->active = 0; continue; }
             voice_render(u, v, l + pos, r + pos, m);
             if (v->fade_step > 0 && v->fade <= 0) {
-                /* the stolen voice: silent now, its new note begins */
                 int note = v->steal_note;
                 v->active = 0; v->fade_step = 0; v->fade = 1;
                 for (int t = 0; t < JN_NTONE; t++) v->t[t].on = 0;
-                if (note >= 0) voice_begin(u, v, note, v->steal_vel, 1);
+                if (note >= 0) voice_begin(u, v, note, v->steal_vel, 1, 1);
             }
         }
         pos += m;
     }
-    /* the common level, then the effects */
+}
+
+/* the effects' parameters, the two FX CTRLs moving theirs */
+static void fx_setup(jn_t *u)
+{
+    fx_params_t *p = &u->fxp;
+    float P[JN_NPARAM];
+    memcpy(P, u->p, sizeof P);
+    static const int DST[NFXD] = { P_FX_BAL, P_DS_DRIVE, P_PH_MANUAL, P_PH_RATE, P_PH_DEPTH, P_PH_RES, P_PH_MIX,
+                                   P_EH_MIX, P_CH_RATE, P_CH_FB, P_CH_LEVEL, P_DL_FB, P_DL_CLVL, P_RV_TIME, P_RV_LEVEL };
+    for (int c = 0; c < 2; c++) {
+        int src = Pi(u, c ? P_FXC2_SRC : P_FXC1_SRC), dst = Pi(u, c ? P_FXC2_DST : P_FXC1_DST);
+        float a = jc_bip(u->p[c ? P_FXC2_AMT : P_FXC1_AMT]);
+        if (dst < 0 || dst >= NFXD || fabsf(a) < 0.01f) continue;
+        int q = DST[dst];
+        P[q] = clampf(P[q] + a * ctl_src(u, src), 0, 1);
+        if (dst == FXD_DLLVL) { P[P_DL_LLVL] = clampf(P[P_DL_LLVL] + a * ctl_src(u, src), 0, 1); P[P_DL_RLVL] = clampf(P[P_DL_RLVL] + a * ctl_src(u, src), 0, 1); }
+    }
+#define I(x) ((int)lroundf(P[x]))
+    static const float LOWF[2] = { 200, 400 }, HIGHF[2] = { 4000, 8000 }, MQ[5] = { 0.5f, 1, 2, 4, 9 };
+    static const float HF[16] = { 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000 };
+    p->eq_lowf = LOWF[I(P_EQ_LOWF) & 1]; p->eq_low = jc_db15(P[P_EQ_LOW]);
+    { int m = I(P_EQ_MIDF); p->eq_midf = JN_EQMID[m < 0 ? 0 : m >= JN_NEQMID ? JN_NEQMID - 1 : m]; }
+    { int q = I(P_EQ_MIDQ); p->eq_midq = MQ[q < 0 ? 0 : q > 4 ? 4 : q]; }
+    p->eq_mid = jc_db15(P[P_EQ_MID]);
+    p->eq_highf = HIGHF[I(P_EQ_HIGHF) & 1]; p->eq_high = jc_db15(P[P_EQ_HIGH]);
+    p->a_seq = I(P_A_SEQ);
+    p->ds_on = P[P_DS_ON] > 0.5f; { int t = I(P_DS_TYPE); p->ds_type = t < 0 ? 0 : t > 6 ? 6 : t; }
+    p->ds_drive = P[P_DS_DRIVE]; p->ds_level = P[P_DS_LEVEL];
+    p->ph_on = P[P_PH_ON] > 0.5f; p->ph_manual = jc_ph_manual(P[P_PH_MANUAL]); p->ph_rate = jc_rate10(P[P_PH_RATE]);
+    p->ph_depth = P[P_PH_DEPTH]; p->ph_res = P[P_PH_RES]; p->ph_mix = P[P_PH_MIX];
+    p->sp_on = P[P_SP_ON] > 0.5f;
+    for (int b = 0; b < 6; b++) p->sp_band[b] = jc_db15(P[P_SP_B1 + b]);
+    p->sp_width = I(P_SP_WIDTH);
+    p->eh_on = P[P_EH_ON] > 0.5f; p->eh_sens = P[P_EH_SENS]; p->eh_mix = P[P_EH_MIX];
+    p->b_seq = I(P_B_SEQ);
+    p->ch_on = P[P_CH_ON] > 0.5f; p->ch_rate = jc_rate10(P[P_CH_RATE]); p->ch_depth = P[P_CH_DEPTH];
+    p->ch_delay = jc_ch_delay(P[P_CH_DELAY]); p->ch_fb = jc_bip(P[P_CH_FB]) * 0.98f; p->ch_level = P[P_CH_LEVEL];
+    p->dl_on = P[P_DL_ON] > 0.5f;
+    p->dl_tap[0] = jc_dl_tap(P[P_DL_CTAP]); p->dl_tap[1] = jc_dl_tap(P[P_DL_LTAP]); p->dl_tap[2] = jc_dl_tap(P[P_DL_RTAP]);
+    p->dl_lvl[0] = P[P_DL_CLVL]; p->dl_lvl[1] = P[P_DL_LLVL]; p->dl_lvl[2] = P[P_DL_RLVL];
+    p->dl_fb = jc_bip(P[P_DL_FB]) * 0.98f;
+    p->rv_on = P[P_RV_ON] > 0.5f; { int t = I(P_RV_TYPE); p->rv_type = t < 0 ? 0 : t >= NRV ? NRV - 1 : t; }
+    p->rv_pre = jc_rv_pre(P[P_RV_PRE]); p->rv_er = P[P_RV_ER];
+    p->rv_time = jc_rv_time(P[P_RV_TIME], p->rv_type >= RV_GATE);
+    { int h = I(P_RV_HF); p->rv_hf = h >= 16 ? 0.0f : HF[h < 0 ? 0 : h]; }
+    p->rv_level = P[P_RV_LEVEL];
+    p->balance = P[P_FX_BAL];
+#undef I
+}
+
+void jn_render(jn_t *u, float *l, float *r, int n)
+{
+    int done = 0;
+    while (done < n) {
+        int m = n - done < 512 ? n - done : 512;
+        render_voices(u, u->vb[0], u->vb[1], 2 * m);
+        /* down to the output's rate: the half-band filter, every second sample */
+        for (int c = 0; c < 2; c++) {
+            float *out = c ? r + done : l + done;
+            float *in = u->vb[c], *h = u->hb[c];
+            int w = u->hbw;
+            for (int i = 0; i < m; i++) {
+                for (int k = 0; k < 2; k++) {
+                    h[w] = h[w + HB_TAPS] = in[2 * i + k];
+                    if (++w >= HB_TAPS) w = 0;
+                }
+                const float *x = h + w;
+                float acc = 0;
+                for (int j = 0; j < HB_TAPS; j++) acc += HB[j] * x[j];
+                out[i] = acc;
+            }
+            if (c) u->hbw = w;
+        }
+        done += m;
+    }
     float lv = u->p[P_LEVEL];
     float g = 0.32f * lv * lv * 1.5625f;
     for (int i = 0; i < n; i++) { l[i] *= g; r[i] *= g; }
-    fx_params_t *p = &u->fxp;
-    const float *P = u->p;
-    static const float LOWF[2] = { 200, 400 }, HIGHF[2] = { 4000, 8000 }, MQ[5] = { 0.5f, 1, 2, 4, 8 };
-    p->eq_lowf = LOWF[(int)lroundf(P[P_EQ_LOWF]) & 1]; p->eq_low = jc_db15(P[P_EQ_LOW]);
-    p->eq_midf = jc_eq_mid(P[P_EQ_MIDF]); { int q = (int)lroundf(P[P_EQ_MIDQ]); p->eq_midq = MQ[q < 0 ? 0 : q > 4 ? 4 : q]; }
-    p->eq_mid = jc_db15(P[P_EQ_MID]);
-    p->eq_highf = HIGHF[(int)lroundf(P[P_EQ_HIGHF]) & 1]; p->eq_high = jc_db15(P[P_EQ_HIGH]);
-    p->seq = (int)lroundf(P[P_A_SEQ]);
-    p->ds_on = P[P_DS_ON] > 0.5f; { int t = (int)lroundf(P[P_DS_TYPE]); p->ds_type = t < 0 ? 0 : t > 6 ? 6 : t; }
-    p->ds_drive = P[P_DS_DRIVE]; p->ds_level = P[P_DS_LEVEL];
-    p->ph_on = P[P_PH_ON] > 0.5f; p->ph_manual = jc_ph_manual(P[P_PH_MANUAL]); p->ph_rate = jc_ph_rate(P[P_PH_RATE]);
-    p->ph_depth = P[P_PH_DEPTH]; p->ph_res = P[P_PH_RES]; p->ph_mix = P[P_PH_MIX];
-    p->sp_on = P[P_SP_ON] > 0.5f;
-    for (int b = 0; b < 8; b++) p->sp_band[b] = jc_db15(P[P_SP_B1 + b]);
-    p->sp_width = P[P_SP_WIDTH];
-    p->eh_on = P[P_EH_ON] > 0.5f; p->eh_sens = P[P_EH_SENS]; p->eh_mix = P[P_EH_MIX];
-    p->ch_on = P[P_CH_ON] > 0.5f; p->ch_rate = jc_ch_rate(P[P_CH_RATE]); p->ch_depth = P[P_CH_DEPTH];
-    p->ch_delay = jc_ch_delay(P[P_CH_DELAY]); p->ch_fb = jc_bip(P[P_CH_FB]); p->ch_level = P[P_CH_LEVEL];
-    p->dl_on = P[P_DL_ON] > 0.5f; p->dl_mid = jc_dl_time(P[P_DL_MID]); p->dl_left = jc_dl_time(P[P_DL_LEFT]);
-    p->dl_right = jc_dl_time(P[P_DL_RIGHT]); p->dl_fb = jc_bip(P[P_DL_FB]) * 0.98f; p->dl_level = P[P_DL_LEVEL];
-    p->rv_on = P[P_RV_ON] > 0.5f; { int t = (int)lroundf(P[P_RV_TYPE]); p->rv_type = t < 0 ? 0 : t >= NRV ? NRV - 1 : t; }
-    p->rv_pre = jc_rv_pre(P[P_RV_PRE]); p->rv_er = P[P_RV_ER]; p->rv_time = jc_rv_time(P[P_RV_TIME]);
-    p->rv_hf = P[P_RV_HF]; p->rv_level = P[P_RV_LEVEL];
-    fx_process(u->fx, p, l, r, n);
+    fx_setup(u);
+    fx_process(u->fx, &u->fxp, l, r, n);
     float vol = u->p[P_VOLUME];
     float out = vol * vol * 1.8f, pk = 0;
     for (int i = 0; i < n; i++) {

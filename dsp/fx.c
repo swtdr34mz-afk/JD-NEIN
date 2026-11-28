@@ -66,7 +66,10 @@ typedef struct {
     float lp[RV_N];
     float *pre; int pre_len, pre_w;
     float mph, gate, env;
+    /* the input's diffusion: four all-passes smear each sound into a dense wash before the tank */
+    float *ap[4]; int ap_len[4], ap_w[4];
 } reverb_t;
+static const float AP_MS[4] = { 4.77f, 3.59f, 12.73f, 9.31f };
 
 /* each type: the lines' lengths (ms, scaled), its size, the early reflections' pattern, its modulation */
 typedef struct { float size, er_spread, mod, decay_mul, hf_mul; } rv_type_t;
@@ -98,15 +101,18 @@ struct fx {
     /* phaser */
     float ph_ap[2][8], ph_fb[2], ph_lfo;
     /* spectrum, enhancer */
-    bq_t sp[8]; float last_sp[9];
+    bq_t sp[6]; float last_sp[7];
     bq_t eh_hp, eh_hp2;
     /* chorus */
     float *ch_buf[2]; int ch_len, ch_w; float ch_ph, ch_fbz[2], ch_lp[2];
     /* delay */
     float *dl_buf; int dl_len, dl_w; float dl_t[3], dl_lp, dl_hp;
+    float bal_a[2];
     /* reverb */
     reverb_t rv;
     int last_rv_type;
+    /* the output stage: after the JD's converters - a little low-mid body, the top rounded */
+    bq_t out_body, out_top;
 };
 
 static void alloc_all(fx_t *f)
@@ -114,7 +120,7 @@ static void alloc_all(fx_t *f)
     float sr = f->sr;
     f->ch_len = (int)(sr * 0.08f) + 8;
     for (int c = 0; c < 2; c++) f->ch_buf[c] = (float *)calloc((size_t)f->ch_len, sizeof(float));
-    f->dl_len = (int)(sr * 1.3f) + 8;
+    f->dl_len = (int)(sr * 3.05f) + 8;
     f->dl_buf = (float *)calloc((size_t)f->dl_len, sizeof(float));
     for (int i = 0; i < RV_N; i++) {
         f->rv.cap[i] = (int)(RV_MS[i] * 0.001f * 1.5f * 1.1f * sr) + 64;
@@ -122,6 +128,10 @@ static void alloc_all(fx_t *f)
     }
     f->rv.pre_len = (int)(sr * 0.9f) + 8;
     f->rv.pre = (float *)calloc((size_t)f->rv.pre_len, sizeof(float));
+    for (int i = 0; i < 4; i++) {
+        f->rv.ap_len[i] = (int)(AP_MS[i] * 0.001f * sr) + 1;
+        f->rv.ap[i] = (float *)calloc((size_t)f->rv.ap_len[i], sizeof(float));
+    }
 }
 static void free_all(fx_t *f)
 {
@@ -129,6 +139,7 @@ static void free_all(fx_t *f)
     free(f->dl_buf); f->dl_buf = 0;
     for (int i = 0; i < RV_N; i++) { free(f->rv.line[i]); f->rv.line[i] = 0; }
     free(f->rv.pre); f->rv.pre = 0;
+    for (int i = 0; i < 4; i++) { free(f->rv.ap[i]); f->rv.ap[i] = 0; }
 }
 
 fx_t *fx_new(float sr)
@@ -155,8 +166,8 @@ void fx_clear(fx_t *f)
     bq_clear(&f->ds_pre); bq_clear(&f->ds_post); bq_clear(&f->ds_aa_up); bq_clear(&f->ds_aa_dn);
     f->ds_prev[0] = f->ds_prev[1] = 0; f->last_ds_type = -1; f->last_ds_drive = -1;
     memset(f->ph_ap, 0, sizeof f->ph_ap); f->ph_fb[0] = f->ph_fb[1] = 0; f->ph_lfo = 0;
-    for (int i = 0; i < 8; i++) bq_clear(&f->sp[i]);
-    for (int i = 0; i < 9; i++) f->last_sp[i] = -1e9f;
+    for (int i = 0; i < 6; i++) bq_clear(&f->sp[i]);
+    for (int i = 0; i < 7; i++) f->last_sp[i] = -1e9f;
     bq_set(&f->eh_hp, BQ_HP, 2500, 0.707f, 0, f->sr); bq_clear(&f->eh_hp);
     bq_set(&f->eh_hp2, BQ_HP, 3500, 0.707f, 0, f->sr); bq_clear(&f->eh_hp2);
     for (int c = 0; c < 2; c++) { memset(f->ch_buf[c], 0, sizeof(float) * (size_t)f->ch_len); f->ch_fbz[c] = 0; f->ch_lp[c] = 0; }
@@ -166,7 +177,10 @@ void fx_clear(fx_t *f)
     for (int i = 0; i < RV_N; i++) { memset(f->rv.line[i], 0, sizeof(float) * (size_t)f->rv.cap[i]); f->rv.w[i] = 0; f->rv.lp[i] = 0; }
     memset(f->rv.pre, 0, sizeof(float) * (size_t)f->rv.pre_len);
     f->rv.pre_w = 0; f->rv.mph = 0; f->rv.gate = 0; f->rv.env = 0;
+    for (int i = 0; i < 4; i++) { memset(f->rv.ap[i], 0, sizeof(float) * (size_t)f->rv.ap_len[i]); f->rv.ap_w[i] = 0; }
     f->last_rv_type = -1;
+    bq_set(&f->out_body, BQ_PEAK, 240.0f, 0.7f, 0.8f, f->sr); bq_clear(&f->out_body);
+    bq_set(&f->out_top, BQ_HSHELF, 15000.0f, 0.6f, -1.2f, f->sr); bq_clear(&f->out_top);
 }
 
 /* ----------------------------------------------------------------------------- the parts --- */
@@ -227,7 +241,8 @@ static void phaser_tick(fx_t *f, const fx_params_t *p, float *l, float *r)
     }
 }
 
-static const float SP_F[8] = { 250, 500, 1000, 1250, 2000, 3150, 4000, 8000 };
+static const float SP_F[6] = { 250, 500, 1000, 2000, 4000, 8000 };
+static const float SP_Q[5] = { 6.0f, 3.5f, 2.0f, 1.2f, 0.7f };      /* WIDTH 1 (narrow) .. 5 (wide) */
 
 static void effect_a(fx_t *f, const fx_params_t *p, int which, float *l, float *r)
 {
@@ -236,7 +251,7 @@ static void effect_a(fx_t *f, const fx_params_t *p, int which, float *l, float *
     case 1: if (p->ph_on) phaser_tick(f, p, l, r); break;
     case 2:
         if (p->sp_on)
-            for (int b = 0; b < 8; b++) { *l = bq_run(&f->sp[b], 0, *l); *r = bq_run(&f->sp[b], 1, *r); }
+            for (int b = 0; b < 6; b++) { *l = bq_run(&f->sp[b], 0, *l); *r = bq_run(&f->sp[b], 1, *r); }
         break;
     case 3:
         if (p->eh_on) {
@@ -248,9 +263,27 @@ static void effect_a(fx_t *f, const fx_params_t *p, int which, float *l, float *
         break;
     }
 }
-/* DS 0, PH 1, SP 2, EH 3 */
-static const int SEQ[JN_NSEQ][4] = { { 0, 1, 2, 3 }, { 0, 2, 1, 3 }, { 1, 0, 2, 3 }, { 1, 2, 0, 3 },
-                                      { 2, 0, 1, 3 }, { 2, 1, 0, 3 }, { 3, 0, 1, 2 }, { 0, 3, 1, 2 } };
+/* group A's orders (DS 0, PH 1, SP 2, EH 3): the 24 permutations, in the list's order (the first one fixed, then the
+   rest in order) */
+static int ASEQ[JN_NASEQ][4];
+static void aseq_build(void)
+{
+    static int done = 0;
+    if (done) return;
+    int k = 0;
+    for (int a = 0; a < 4; a++)
+        for (int b = 0; b < 4; b++) {
+            if (b == a) continue;
+            for (int c = 0; c < 4; c++) {
+                if (c == a || c == b) continue;
+                ASEQ[k][0] = a; ASEQ[k][1] = b; ASEQ[k][2] = c; ASEQ[k][3] = 6 - a - b - c;
+                k++;
+            }
+        }
+    done = 1;
+}
+/* group B's (CH 0, DL 1, RV 2) */
+static const int BSEQ[JN_NBSEQ][3] = { { 0, 1, 2 }, { 0, 2, 1 }, { 1, 0, 2 }, { 1, 2, 0 }, { 2, 0, 1 }, { 2, 1, 0 } };
 
 static void chorus_tick(fx_t *f, const fx_params_t *p, float *l, float *r)
 {
@@ -277,7 +310,7 @@ static void chorus_tick(fx_t *f, const fx_params_t *p, float *l, float *r)
 
 static void delay_tick(fx_t *f, const fx_params_t *p, float *l, float *r)
 {
-    float tgt[3] = { p->dl_mid, p->dl_left, p->dl_right };
+    const float *tgt = p->dl_tap;
     for (int k = 0; k < 3; k++) {
         float t = tgt[k] * f->sr;
         if (t < 1) t = 1;
@@ -291,10 +324,11 @@ static void delay_tick(fx_t *f, const fx_params_t *p, float *l, float *r)
     f->dl_lp += (c - f->dl_lp) * 0.35f;
     f->dl_hp += (f->dl_lp - f->dl_hp) * 0.004f;
     float fb = (f->dl_lp - f->dl_hp) * p->dl_fb;
+    fb = fb > 2.0f ? 2.0f : fb < -2.0f ? -2.0f : fb;
     f->dl_buf[f->dl_w] = 0.5f * (*l + *r) + fb;
     if (++f->dl_w >= f->dl_len) f->dl_w = 0;
-    *l += p->dl_level * (tl + 0.7f * c);
-    *r += p->dl_level * (tr + 0.7f * c);
+    *l += p->dl_lvl[1] * tl + p->dl_lvl[0] * 0.7071f * c;
+    *r += p->dl_lvl[2] * tr + p->dl_lvl[0] * 0.7071f * c;
 }
 
 static void reverb_tick(fx_t *f, const fx_params_t *p, float *l, float *r)
@@ -306,9 +340,17 @@ static void reverb_tick(fx_t *f, const fx_params_t *p, float *l, float *r)
     v->pre[v->pre_w] = in;
     float pre = p->rv_pre * sr + 1;
     float x = frac_read(v->pre, v->pre_len, v->pre_w, pre);
+    for (int a = 0; a < 4; a++) {
+        float *b = v->ap[a];
+        float d = b[v->ap_w[a]], y = -0.65f * x + d;
+        b[v->ap_w[a]] = x + 0.65f * y;
+        if (++v->ap_w[a] >= v->ap_len[a]) v->ap_w[a] = 0;
+        x = y;
+    }
     float erl = 0, err = 0;
     int reverse = p->rv_type == RV_REVERSE;
-    float window = reverse ? (0.12f + 0.25f * T->size * p->rv_time / 4.0f) : 0;
+    int shorttype = p->rv_type >= RV_GATE;
+    float window = reverse ? 0.03f + p->rv_time * 0.9f : 0;           /* (REVERSE: its time, 5 .. 500 ms, the swell) */
     for (int k = 0; k < 8; k++) {
         float ms = reverse ? window * 1000.0f * (float)(k + 1) / 8.0f : ER_MS[k] * (0.4f + T->er_spread);
         float g = reverse ? (0.2f + 0.8f * (float)(k + 1) / 8.0f) * ((k & 1) ? -0.6f : 0.6f) : ER_G[k];
@@ -318,11 +360,11 @@ static void reverb_tick(fx_t *f, const fx_params_t *p, float *l, float *r)
         if (k & 1) err += s; else erl += s;
     }
     if (++v->pre_w >= v->pre_len) v->pre_w = 0;
-    float rt = p->rv_time * T->decay_mul;
-    if (p->rv_type == RV_GATE) rt = 1.2f + p->rv_time * 0.3f;
+    float rt = shorttype ? (p->rv_type == RV_GATE ? 1.6f : p->rv_type == RV_REVERSE ? 0.6f : 1.5f + 9.0f * p->rv_time)
+                         : p->rv_time * T->decay_mul;
     if (rt < 0.1f) rt = 0.1f;
-    float damp = 1.0f - p->rv_hf * 0.85f * T->hf_mul;              /* the lines' lowpass: 1 bright */
-    float lpc = 0.08f + 0.9f * damp * damp;
+    /* HF DAMP: the lines' lowpass at its frequency (BYPASS: open) */
+    float lpc = p->rv_hf <= 0 ? 1.0f : 1.0f - expf(-TWO_PI * p->rv_hf * T->hf_mul / sr);
     v->mph += 0.37f / sr; if (v->mph >= 1) v->mph -= 1;
     float out[RV_N], sum = 0;
     for (int i = 0; i < RV_N; i++) {
@@ -355,11 +397,11 @@ static void reverb_tick(fx_t *f, const fx_params_t *p, float *l, float *r)
         float e = fabsf(in);
         v->env = e > v->env ? e : v->env * (1.0f - 1.0f / (0.03f * sr));
         float open = v->env > 0.01f ? 1.0f : 0.0f;
-        float hold = 0.05f + 0.45f * p->rv_time / 20.0f;
+        float hold = p->rv_time;                                        /* (5 .. 500 ms) */
         v->gate += (open - v->gate) * (open > v->gate ? 0.01f : 1.0f / (hold * sr * 0.2f + 1));
         wl *= v->gate; wr *= v->gate;
     }
-    float er = p->rv_er * (reverse ? 1.6f : 0.8f);
+    float er = shorttype ? (reverse ? 1.6f : 0.0f) : p->rv_er * 0.8f;   /* (ER LEVEL: rooms and halls only) */
     float tail = reverse ? 0.25f : 0.45f;
     *l += p->rv_level * (wl * tail + erl * er);
     *r += p->rv_level * (wr * tail + err * er);
@@ -387,12 +429,12 @@ void fx_process(fx_t *f, const fx_params_t *p, float *l, float *r, int n)
         bq_set(&f->ds_aa_up, BQ_LP, sr * 0.42f, 0.6f, 0, sr * 2.0f);
         f->last_ds_type = t;
     }
-    float sps[9];
-    for (int b = 0; b < 8; b++) sps[b] = p->sp_band[b];
-    sps[8] = p->sp_width;
+    float sps[7];
+    for (int b = 0; b < 6; b++) sps[b] = p->sp_band[b];
+    sps[6] = (float)p->sp_width;
     if (memcmp(sps, f->last_sp, sizeof sps)) {
-        float Q = 0.7f + (1.0f - p->sp_width) * 4.5f;
-        for (int b = 0; b < 8; b++) bq_set(&f->sp[b], BQ_PEAK, SP_F[b], Q, p->sp_band[b], sr);
+        int w = p->sp_width < 0 ? 0 : p->sp_width > 4 ? 4 : p->sp_width;
+        for (int b = 0; b < 6; b++) bq_set(&f->sp[b], BQ_PEAK, SP_F[b], SP_Q[w], p->sp_band[b], sr);
         memcpy(f->last_sp, sps, sizeof sps);
     }
     if (p->rv_type != f->last_rv_type) {
@@ -400,16 +442,31 @@ void fx_process(fx_t *f, const fx_params_t *p, float *l, float *r, int n)
         for (int i = 0; i < RV_N; i++) { memset(f->rv.line[i], 0, sizeof(float) * (size_t)f->rv.cap[i]); f->rv.lp[i] = 0; }
         f->last_rv_type = p->rv_type;
     }
-    const int *seq = SEQ[p->seq < 0 ? 0 : p->seq >= JN_NSEQ ? JN_NSEQ - 1 : p->seq];
+    aseq_build();
+    const int *seq = ASEQ[p->a_seq < 0 ? 0 : p->a_seq >= JN_NASEQ ? JN_NASEQ - 1 : p->a_seq];
+    const int *bseq = BSEQ[p->b_seq < 0 ? 0 : p->b_seq >= JN_NBSEQ ? JN_NBSEQ - 1 : p->b_seq];
+    /* the balance: up to the middle each side at full, then the other side gives way */
+    float ga = p->balance < 0.5f ? 1.0f : 2.0f * (1.0f - p->balance), gb = p->balance > 0.5f ? 1.0f : 2.0f * p->balance;
     for (int i = 0; i < n; i++) {
         float L = l[i], R = r[i];
         if (eq_on) {
             for (int b = 0; b < 3; b++) { L = bq_run(&f->eq[b], 0, L); R = bq_run(&f->eq[b], 1, R); }
         }
         for (int k = 0; k < 4; k++) effect_a(f, p, seq[k], &L, &R);
-        if (p->ch_on) chorus_tick(f, p, &L, &R);
-        if (p->dl_on) delay_tick(f, p, &L, &R);
-        if (p->rv_on) reverb_tick(f, p, &L, &R);
+        float AL = L, AR = R;
+        for (int k = 0; k < 3; k++)
+            switch (bseq[k]) {
+            case 0: if (p->ch_on) chorus_tick(f, p, &L, &R); break;
+            case 1: if (p->dl_on) delay_tick(f, p, &L, &R); break;
+            default: if (p->rv_on) reverb_tick(f, p, &L, &R); break;
+            }
+        L = AL * ga + (L - AL) * gb;
+        R = AR * ga + (R - AR) * gb;
+        /* the output stage: the converters' warmth, and their headroom (a soft knee near full scale) */
+        L = bq_run(&f->out_top, 0, bq_run(&f->out_body, 0, L));
+        R = bq_run(&f->out_top, 1, bq_run(&f->out_body, 1, R));
+        if (fabsf(L) > 0.8f) L = L > 0 ? 0.8f + 0.2f * tanhf((L - 0.8f) * 5.0f) : -0.8f - 0.2f * tanhf((-L - 0.8f) * 5.0f);
+        if (fabsf(R) > 0.8f) R = R > 0 ? 0.8f + 0.2f * tanhf((R - 0.8f) * 5.0f) : -0.8f - 0.2f * tanhf((-R - 0.8f) * 5.0f);
         l[i] = L; r[i] = R;
     }
 }

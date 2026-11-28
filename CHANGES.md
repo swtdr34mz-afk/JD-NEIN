@@ -4,6 +4,19 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>", each point on one line (the notes go into the Discord post as they are). After the merge into main the release is made by itself (auto-release.yml), the
 downloads are built into it, and the website and the Discord post follow.
 
+## 0.2.0
+- The sound rebuilt to the JD-990's owner's manual, to sound like the real one did in the nineties.
+- 89 waves instead of 33, every one made from a recipe instead of a sample: choirs and string sections whose voices each breathe and drift on their own, violin and cello with the bow's scrape, brass with its blat, winds with breath under the tone, piano, tine and FM pianos, harpsichord, pipe organ, mallets, bells, steel drum, kalimba, gamelan and struck glass with their own decaying partials, pizzicato, harp, guitars and koto as real plucked strings, drifting analogue oscillators, noises and attacks.
+- STRUCTURE as the JD's: TYPE 1–6 (apart, both filters in a row, the ring modulator before or after the filters).
+- New per tone: FXM, SYNC SLAVE (with a sync master in SOLO), TONE DELAY modes (NORMAL, HOLD, K-OFF N, K-OFF D, PLAYMATE), velocity ranges (LOW / HIGH with a fade), velocity curves 1–7, HOLD CONTROL, sustain levels in every envelope, time velocity and time key follow, RND and ALT-L / ALT-R panning.
+- Each LFO now has its own pitch, TVF and TVA depth; three new LFO waves (SIN, TRP, CHS – eight in all); the control matrix sends two sources (MOD, AFTER, EXP, BREATH, P.BEND, FOOT) to four destinations per tone.
+- The TVF resonance bites and breaks up when pushed, as the JD's does with chords; the TVA's envelope runs in decibels like the original.
+- COMMON: VOICE PRIORITY, portamento NORMAL / LEGATO and TIME / RATE, bend down to –48.
+- Effects as the manual has them: 24 orders for group A, six for group B, a six-band SPECTRUM with width, the DELAY's three taps up to 3 s each with its level, REVERB time and HF damp per type, the BALANCE between the groups, two FX controls.
+- MIDI: breath (CC 2) and foot (CC 4).
+- 59 factory patches (were 42), the first twenty a showcase: slow resonant sweeps, pizzicato, string sections, crystal pads, phased pads, nasty resonance, a slow sync lead, bells over strings, angel choirs, analog brass, crystal tines and more; all evened out in level.
+- Patches saved with 0.1.0 load, but sound different – the engine underneath is new.
+
 ## 0.1.0
 - First version: a 24-voice linear synthesizer after the Roland JD-990, four tones per patch (A–D), each with its own key range, layered or split.
 - WG: 33 waves – SAW, SQUARE, PULSE, TRIANGLE, SINE, SYN SAW, FAT SAW, FEEDBACK, three SPECTRUM waves, WIRE STR, SYN BASS, two ORGANs, E.PIANO, CLAV, BELL, METAL, GLASS, AAH and OOH (their formants stay put up and down the keyboard), BRASS, STRINGS, two DIGI waves, NOISE, PINK NOISE, BREATH and the one-shot attacks PICK, HAMMER, CHIFF. COARSE +-48, FINE, RANDOM PITCH, KEY FOLLOW, the pitch envelope.

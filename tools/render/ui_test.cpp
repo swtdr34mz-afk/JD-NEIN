@@ -41,7 +41,7 @@ int main()
         p.valueStep(1, 0);
         check(proc.getCurrentProgram() == 1, "PLAY: VALUE +1 - the next patch");
         p.setMode(jn_ui::Panel::EDIT);
-        p.page[jn_ui::Panel::EDIT] = 5; p.cursor[jn_ui::Panel::EDIT] = 1;      /* TVF: CUTOFF */
+        p.page[jn_ui::Panel::EDIT] = 8; p.cursor[jn_ui::Panel::EDIT] = 1;      /* TVF: CUTOFF */
         check(p.cursorParam() == TP(0, TP_CUTOFF), "EDIT: the cursor on tone A's CUTOFF");
         float before = proc.value(TP(0, TP_CUTOFF));
         p.valueStep(-3, 0);
@@ -49,9 +49,9 @@ int main()
         proc.setValue(P_EDIT_TONE, 2);
         check(p.cursorParam() == TP(2, TP_CUTOFF), "TONE SELECT C: the cursor on tone C's CUTOFF");
         p.pageStep(1);
-        check(p.page[jn_ui::Panel::EDIT] == 6 && p.cursor[jn_ui::Panel::EDIT] == 0, "PAGE >: the next page, the cursor at its top");
+        check(p.page[jn_ui::Panel::EDIT] == 9 && p.cursor[jn_ui::Panel::EDIT] == 0, "PAGE >: the next page, the cursor at its top");
         p.setMode(jn_ui::Panel::EFX);
-        p.page[jn_ui::Panel::EFX] = 1;
+        p.page[jn_ui::Panel::EFX] = 3;
         float ds = proc.value(P_DS_ON);
         p.valueStep(1, 0);
         check(proc.value(P_DS_ON) != ds || ds > 0.5f, "EFX: DISTORTION SW switched");

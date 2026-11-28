@@ -80,8 +80,17 @@ static void play(jn_t *u, float *l, float *r, int total)
     render(u, l + pos, r + pos, total - pos);
 }
 
-int main(void)
+static int wave_index(const char *name)
 {
+    for (int w = 0; w < JN_NWAVE; w++) if (!strcmp(JN_WAVES[w].name, name)) return w;
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    int loud = argc > 1 && !strcmp(argv[1], "--loud");   /* (writes ../tools/loudness.txt: each patch's leveling) */
+    FILE *lf = loud ? fopen("../tools/loudness.txt", "w") : 0;
+    if (lf) fprintf(lf, "# each patch's loudness factor (tests/demo --loud)\nLOUD = {\n");
     if (system("mkdir -p out")) {}
     const int N = SR * 12;
     float *l = (float *)calloc(N, sizeof(float)), *r = (float *)calloc(N, sizeof(float));
@@ -105,6 +114,13 @@ int main(void)
             sum += (double)l[i] * l[i];
         }
         s.rms = (float)sqrt(sum / N);
+        if (lf && p > 0) {
+            /* the factor that brings its rms to the others' (the PATCH LEVEL's square root follows it) */
+            float lv = jn_get(u, P_LEVEL), target = 0.07f;
+            float f = s.rms > 1e-5f ? (target / s.rms) * (lv / 0.8f) * (lv / 0.8f) : 1.0f;   /* (the level counts squared) */
+            f = f < 0.2f ? 0.2f : f > 1.5625f ? 1.5625f : f;
+            fprintf(lf, "    %c%s%c: %.3f,\n", 39, JN_PRESETS[p].name, 39, f);
+        }
         snprintf(what, sizeof what, "%2d %-16s peak %5.2f  rms %6.4f", p, JN_PRESETS[p].name, s.peak, s.rms);
         check(!s.nan && s.peak > 0.02f && s.peak < 1.6f, what);
         /* everything let go: the voices end (the reverb's tail aside) */
@@ -120,6 +136,7 @@ int main(void)
         wav(path, l, r, N);
         jn_free(u);
     }
+    if (lf) { fprintf(lf, "}\n"); fclose(lf); }
     printf("  CPU: %.1f %% of real time for a patch (12 s, the chord and the line)\n", 100.0 * cpu / JN_NPRESETS / 12.0);
     check(cpu / JN_NPRESETS / 12.0 < 0.25, "the CPU: below 25 % of real time on one core");
 
@@ -132,7 +149,7 @@ int main(void)
         check(jn_active(u) == JN_NVOICE, "40 keys: 24 voices (the rest stolen)");
         jn_all_off(u);
         check(jn_active(u) == 0, "ALL OFF");
-        jn_param(u, P_KEYMODE, KM_SOLO);
+        jn_param(u, P_SOLO, 1);
         jn_note_on(u, 60, 1); jn_note_on(u, 64, 1); jn_note_on(u, 67, 1);
         render(u, l, r, SR / 4);
         check(jn_active(u) == 1, "SOLO: one voice");
@@ -154,26 +171,72 @@ int main(void)
         check(jn_tone_level(u, 0) == 0 && jn_tone_level(u, 1) > 0.01f, "a high key: tone B, not A");
         jn_free(u);
     }
-    printf("the structures (A and B: a saw each, B a fifth up)\n");
+    printf("the waves (each one alone)\n");
+    {
+        int bad = 0;
+        for (int w = 0; w < JN_NWAVE; w++) {
+            jn_t *u = jn_new(SR);
+            load(u, 0);
+            jn_param(u, TP(0, TP_WAVE), (float)w);
+            jn_param(u, P_CH_ON, 0); jn_param(u, P_RV_ON, 0);
+            jn_note_on(u, w % 2 ? 45 : 72, 0.9f);
+            stats_t s = render(u, l, r, SR / 4);
+            if (s.nan || s.peak < 0.01f || s.peak > 1.6f) { printf("  wave %d %s: peak %.3f%s\n", w, JN_WAVES[w].name, s.peak, s.nan ? " NaN" : ""); bad++; }
+            jn_free(u);
+        }
+        snprintf(what, sizeof what, "%d waves: every one sounds, none blows up", JN_NWAVE);
+        check(bad == 0, what);
+    }
+    printf("the tone delay, the velocity range, HOLD\n");
+    {
+        jn_t *u = jn_new(SR);
+        load(u, 0);
+        jn_param(u, TP(0, TP_TD_MODE), TD_NORMAL); jn_param(u, TP(0, TP_TD_TIME), 0.1f);   /* 0.5 s */
+        jn_note_on(u, 60, 1); render(u, l, r, SR / 4);
+        check(jn_tone_level(u, 0) == 0, "TONE DELAY: silent before its time");
+        render(u, l, r, SR / 2);
+        check(jn_tone_level(u, 0) > 0.01f, "TONE DELAY: then it sounds");
+        jn_all_off(u);
+        jn_param(u, TP(0, TP_TD_MODE), TD_KOFFN); jn_param(u, TP(0, TP_TD_TIME), 0);
+        jn_note_on(u, 60, 1); render(u, l, r, SR / 4);
+        check(jn_tone_level(u, 0) == 0, "K-OFF N: silent while the key is down");
+        jn_note_off(u, 60); render(u, l, r, SR / 50);
+        check(jn_tone_level(u, 0) > 0.001f, "K-OFF N: sounds when it goes up");
+        jn_all_off(u);
+        jn_param(u, TP(0, TP_TD_MODE), TD_NORMAL);
+        jn_param(u, TP(0, TP_VR_MODE), VR_HIGH); jn_param(u, TP(0, TP_VR_POINT), 100.0f / 127.0f); jn_param(u, TP(0, TP_VR_FADE), 0);
+        jn_note_on(u, 60, 0.5f); render(u, l, r, SR / 10);
+        check(jn_active(u) == 0, "VELO RANGE HIGH: a soft key plays nothing");
+        jn_note_on(u, 62, 1.0f); render(u, l, r, SR / 10);
+        check(jn_tone_level(u, 0) > 0.01f, "VELO RANGE HIGH: a hard one plays");
+        jn_all_off(u);
+        jn_param(u, TP(0, TP_VR_MODE), VR_ALL);
+        jn_param(u, TP(0, TP_HOLD), 0);
+        jn_sustain(u, 1); jn_note_on(u, 60, 1); render(u, l, r, SR / 10); jn_note_off(u, 60);
+        for (int k = 0; k < 4; k++) render(u, l, r, SR / 2);
+        check(jn_active(u) == 0, "HOLD off: the pedal does not hold the tone");
+        jn_free(u);
+    }
+    printf("the structures (A a sine, B a saw a fifth up)\n");
     {
         float base = 0;
-        for (int st = 0; st <= ST_XMOD; st++) {
+        for (int st = ST_TYPE1; st <= ST_TYPE6; st++) {
             jn_t *u = jn_new(SR);
             load(u, 0);
             jn_param(u, TP(1, TP_ON), 1);
             jn_param(u, TP(1, TP_COARSE), 0.5f + 7.0f / 96.0f);
-            jn_param(u, TP(0, TP_WAVE), WV_SINE);
+            jn_param(u, TP(0, TP_WAVE), (float)wave_index("Sine"));
             jn_param(u, P_STRUCT_AB, (float)st);
             jn_param(u, P_CH_ON, 0); jn_param(u, P_RV_ON, 0);
             jn_note_on(u, 57, 1);
             stats_t s = render(u, l, r, SR / 2);
-            static const char *const N[] = { "MIX", "SYNC", "RING", "SYNC+RING", "X-MOD" };
+            static const char *const N[] = { "TYPE 1", "TYPE 2", "TYPE 3", "TYPE 4", "TYPE 5", "TYPE 6" };
             /* each changes the sound: the samples differ from MIX's */
             double d = 0;
             static float ref[SR / 2];
             if (st == 0) { memcpy(ref, l, sizeof ref); base = s.rms; }
             else for (int i = 0; i < SR / 2; i++) d += fabs(l[i] - ref[i]);
-            snprintf(what, sizeof what, "%-9s rms %.3f %s", N[st], s.rms, st ? "(differs from MIX)" : "");
+            snprintf(what, sizeof what, "%-9s rms %.3f %s", N[st], s.rms, st ? "(differs from TYPE 1)" : "");
             check(!s.nan && s.rms > 0.005f && (st == 0 || d > 1.0), what);
             jn_free(u);
         }
@@ -195,6 +258,17 @@ int main(void)
             stats_t t = render(u, l, r, SR);
             snprintf(what, sizeof what, "%-10s peak %.2f, after the key %.4f", N[e], s.peak, t.rms);
             check(!s.nan && !t.nan && s.peak > 0.05f && s.peak < 1.6f, what);
+            jn_free(u);
+        }
+        for (int q = 0; q < JN_NASEQ; q += 5) {
+            jn_t *u = jn_new(SR);
+            load(u, 0);
+            jn_param(u, P_A_SEQ, (float)q); jn_param(u, P_B_SEQ, (float)(q % JN_NBSEQ));
+            jn_param(u, P_DS_ON, 1); jn_param(u, P_PH_ON, 1); jn_param(u, P_DL_ON, 1); jn_param(u, P_DL_CLVL, 0.5f);
+            jn_note_on(u, 60, 1);
+            stats_t s = render(u, l, r, SR / 2);
+            snprintf(what, sizeof what, "GROUP A order %d, B order %d: peak %.2f", q, q % JN_NBSEQ, s.peak);
+            check(!s.nan && s.peak > 0.05f && s.peak < 1.6f, what);
             jn_free(u);
         }
         for (int ty = 0; ty < NRV; ty++) {
