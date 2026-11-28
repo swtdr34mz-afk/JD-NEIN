@@ -23,6 +23,7 @@ int main(int argc, char **argv)
         else if (mode == "efx") panel.setMode(jn_ui::Panel::EFX);
         if (argc > 5) proc.setValue(P_EDIT_TONE, juce::String(argv[5]).getFloatValue());
         if (mode == "edit") { panel.page[jn_ui::Panel::EDIT] = 5; panel.cursor[jn_ui::Panel::EDIT] = 1; }
+        panel.renderFaceNow(juce::jlimit(1.0f, 3.0f, std::ceil(scale * 2.0f) / 2.0f));
         auto img = panel.createComponentSnapshot(panel.getLocalBounds(), true, scale);
         juce::File f = juce::File::getCurrentWorkingDirectory().getChildFile(out);
         f.deleteFile();

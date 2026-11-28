@@ -7,6 +7,8 @@
  * JD's own. Drawn at 2000 x 1100, scaled to the window. */
 #pragma once
 #include "PluginProcessor.h"
+#include <thread>
+#include <atomic>
 
 juce::String jnValueText(int i, float v);
 
@@ -133,6 +135,7 @@ private:
     Panel &panel;
     uint8_t fb[DH][DW] = {}, shownFb[DH][DW] = {};
     juce::Image dots;
+    int S = 4;                               /* the dots image's pixels a dot (as many as the screen shows) */
     int dragRow = -1, dragParam = -1;
     float dragStart = 0, dragV = 0;
     void clear();
@@ -179,9 +182,16 @@ public:
     std::unique_ptr<juce::TextEditor> nameEntry;
     static constexpr int W = 2000, H = 1100;
     static constexpr int RACK_H = 392, PAL_Y = 404;
-    juce::Point<float> lamp{ 1650.0f, -260.0f };
+    juce::Point<float> lamp;
+    float faceScale = 0;                     /* the face's pixels a unit (as many as the screen needs, up to 3) */
+    void renderFaceNow(float scale);         /* (for the tools: the face at this resolution, at once) */
 private:
     void timerCallback() override;
+    void composeFace(float scale);
+    void startUpgrade(float scale);          /* the coats at a higher resolution, made in the background */
+    std::thread upgrader;
+    std::atomic<bool> abortUpgrade{ false };
+    bool upgrading = false;
     std::vector<std::unique_ptr<juce::Component>> owned;
     std::vector<Control *> controls;
     std::vector<Slider *> sliders;

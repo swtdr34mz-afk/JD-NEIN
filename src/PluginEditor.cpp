@@ -15,6 +15,7 @@ const Colour C_RACK(0xff2b2c2f), C_PAL(0xff313236);
 /* the palette's printed colours, section by section (as the JD-800's) */
 const Colour C_WG(0xff3fa7a2), C_TVF(0xffe38b2f), C_TVA(0xff8cc43f), C_LFO(0xff9a86d8), C_EFX(0xffe0483c), C_COM(0xff8f9aa6);
 juce::Image *rackImg = nullptr, *palImg = nullptr;     /* (the coats: drawn once, kept until the last editor closes) */
+float coatScale = 0;                                    /* (their resolution) */
 
 /* the LCD's font: 5 x 7 dots (8 with the descenders), ASCII 32 .. 126, a column a byte, the top dot the lowest bit */
 const uint8_t F57[95][5] = {
@@ -61,7 +62,7 @@ void Fonts::release() { delete fonts; fonts = nullptr; }
 UiResources::~UiResources()
 {
     Fonts::release(); jn_art::releaseCaches();
-    delete rackImg; rackImg = nullptr; delete palImg; palImg = nullptr;
+    delete rackImg; rackImg = nullptr; delete palImg; palImg = nullptr; coatScale = 0;
 }
 juce::Font Fonts::label(float h) const { return juce::Font(juce::FontOptions(semi).withHeight(h)).withExtraKerningFactor(0.04f); }
 juce::Font Fonts::heading(float h) const { return juce::Font(juce::FontOptions(semi).withHeight(h)).withExtraKerningFactor(0.14f); }
@@ -97,13 +98,17 @@ bool Control::changed()
 
 /* ----------------------------------------------------------------------------------- slider --- */
 Slider::Slider(Panel &p, std::function<int()> t, juce::String l) : Control(p, std::move(t), std::move(l)), variant(hashOf(label, 0, 0)) {}
-juce::Rectangle<float> Slider::track() const { return { (float)getWidth() * 0.5f - 2.5f, 16.0f, 5.0f, (float)getHeight() - 32.0f }; }
+juce::Rectangle<float> Slider::track() const { return { (float)getWidth() * 0.5f - 2.5f, 18.0f, 5.0f, 204.0f }; }
 void Slider::paint(juce::Graphics &g)
 {
     auto t = track();
     float y = t.getBottom() - norm(index(), value()) * t.getHeight();
-    auto img = jn_art::cap(variant + (juce::uint32)getX() * 13u);
-    g.drawImage(img, juce::Rectangle<float>(t.getCentreX() - 22.0f, y - 15.0f, 44.0f, 30.0f), juce::RectanglePlacement::stretchToFit);
+    /* the cap at the resolution the screen shows it, lit from where it stands */
+    float phys = g.getInternalContext().getPhysicalPixelScaleFactor();
+    float sc = juce::jlimit(1.0f, 4.0f, std::ceil(phys * 2.0f) / 2.0f);
+    auto img = jn_art::cap(variant + (juce::uint32)getX() * 13u, sc, (float)getX() + t.getCentreX(), (float)getY() + t.getCentreY());
+    g.drawImage(img, juce::Rectangle<float>(t.getCentreX() - jn_art::CAP_CX, y - jn_art::CAP_CY, jn_art::CAP_W, jn_art::CAP_H),
+                juce::RectanglePlacement::stretchToFit);
 }
 void Slider::mouseDown(const juce::MouseEvent &e) { if (hostMenu(e)) return; startV = norm(index(), value()); begin(); }
 void Slider::mouseDrag(const juce::MouseEvent &e)
@@ -407,9 +412,9 @@ bool Lcd::refresh()
     compose();
     if (memcmp(fb, shownFb, sizeof fb) == 0 && dots.isValid()) return false;
     memcpy(shownFb, fb, sizeof fb);
-    /* the dots: each 3 x 3 pixels and a gap, the unlit ones faintly there (as on a real LCD) */
-    const int S = 4;
-    if (!dots.isValid()) dots = juce::Image(juce::Image::ARGB, DW * S, DH * S, true);
+    /* the dots: each a square and a gap a quarter its size, the unlit ones faintly there (as on a real LCD) */
+    if (!dots.isValid() || dots.getWidth() != DW * S) dots = juce::Image(juce::Image::ARGB, DW * S, DH * S, true);
+    const int gapW = juce::jmax(1, S / 4);
     juce::Image::BitmapData bd(dots, juce::Image::BitmapData::writeOnly);
     const juce::PixelARGB on(236, 18, 26, 8), ghost(20, 10, 30, 0), gap(0, 0, 0, 0);
     juce::PixelARGB onP = on, ghP = ghost;
@@ -420,7 +425,7 @@ bool Lcd::refresh()
             for (int j = 0; j < S; j++)
                 for (int i = 0; i < S; i++) {
                     auto *px = (juce::PixelARGB *)bd.getPixelPointer(x * S + i, y * S + j);
-                    *px = (i == S - 1 || j == S - 1) ? gap : lit ? onP : ghP;
+                    *px = (i >= S - gapW || j >= S - gapW) ? gap : lit ? onP : ghP;
                 }
         }
     return true;
@@ -430,6 +435,8 @@ void Lcd::paint(juce::Graphics &g)
 {
     auto r = getLocalBounds().toFloat();
     jn_art::lcdBackground(g, r);
+    int want = juce::jlimit(4, 12, (int)std::lround(g.getInternalContext().getPhysicalPixelScaleFactor() * (r.getWidth() - 20.0f) / (float)DW));
+    if (want != S) { S = want; dots = {}; memset(shownFb, 0xff, sizeof shownFb); }
     if (!dots.isValid()) refresh();
     /* the dots' shadow on the backlight behind them (the liquid crystal sits a hair above it) */
     auto in = r.reduced(10.0f, 8.0f);
@@ -677,12 +684,18 @@ void Panel::startWrite()
 /* ------------------------------------------------------------------------------------ panel --- */
 Panel::Panel(JnProcessor &p) : proc(p)
 {
+    lamp = { jn_art::LAMP.lx, jn_art::LAMP.ly };
     setSize(W, H);
     build();
     tag = juce::ImageCache::getFromMemory(BinaryData::swtdr34mztag_png, BinaryData::swtdr34mztag_pngSize);
     startTimerHz(30);
 }
-Panel::~Panel() { stopTimer(); }
+Panel::~Panel()
+{
+    stopTimer();
+    abortUpgrade.store(true);
+    if (upgrader.joinable()) upgrader.join();
+}
 
 void Panel::touched(int i)
 {
@@ -696,7 +709,7 @@ Slider *Panel::slider(std::function<int()> t, const juce::String &label, float x
 {
     auto *s = new Slider(*this, std::move(t), label);
     owned.emplace_back(s); addAndMakeVisible(s); sliders.push_back(s); controls.push_back(s);
-    s->setBounds((int)x - 24, (int)y, 48, 236);
+    s->setBounds((int)x - 30, (int)y, 60, 252);
     text(x, y - 10.0f, label, 10.5f, 1);
     return s;
 }
@@ -940,22 +953,69 @@ void Panel::build()
 }
 
 /* ------------------------------------------------------------------------------------ face --- */
+/* the two coats: where hands rest (around the dial, under the mode buttons, the palette's front edge), the
+   fingerprints (near the LCD, by DEC, on the palette) */
+static juce::Image rackCoat(float s, const std::atomic<bool> *abort)
+{
+    std::vector<juce::Rectangle<float>> wear = { { 1700, 100, 160, 150 }, { 400, 320, 650, 30 }, { 1180, 120, 300, 150 } };
+    std::vector<jn_art::Print> prints = { { { 1128, 120 }, 8.5f, 0.4f, 11 }, { { 1655, 330 }, 9.0f, -0.3f, 12 }, { { 360, 150 }, 8.0f, 1.2f, 13 },
+                                           { { 1490, 190 }, 8.0f, 0.1f, 14 } };
+    return jn_art::paint(Panel::W, Panel::RACK_H, s, C_RACK, 0x990u, jn_art::LAMP, wear, prints, abort);
+}
+static juce::Image palCoat(float s, const std::atomic<bool> *abort)
+{
+    std::vector<juce::Rectangle<float>> wear = { { 140, 656, 1800, 30 }, { 50, 96, 60, 300 }, { 860, 216, 120, 80 } };
+    std::vector<jn_art::Print> prints = { { { 1300, 674 }, 9.0f, 0.2f, 21 }, { { 1898, 66 }, 8.5f, -0.8f, 22 }, { { 120, 646 }, 9.5f, 0.9f, 23 },
+                                           { { 1010, 380 }, 8.5f, 0.6f, 24 } };
+    auto L = jn_art::LAMP;
+    L.ly -= (float)Panel::PAL_Y; L.vy -= (float)Panel::PAL_Y;
+    return jn_art::paint(Panel::W, Panel::H - Panel::PAL_Y, s, C_PAL, 0x800u, L, wear, prints, abort);
+}
+
+void Panel::composeFace(float s)
+{
+    faceScale = s;
+    face = juce::Image(juce::Image::ARGB, (int)std::lround(W * s), (int)std::lround(H * s), true);
+    juce::Graphics fg(face);
+    fg.addTransform(juce::AffineTransform::scale(s));
+    paintFace(fg);
+}
+
+void Panel::renderFaceNow(float s)
+{
+    if (rackImg == nullptr || coatScale < s - 0.01f) {
+        delete rackImg; delete palImg;
+        rackImg = new juce::Image(rackCoat(s, nullptr)); palImg = new juce::Image(palCoat(s, nullptr));
+        coatScale = s;
+    }
+    composeFace(s);
+}
+
+void Panel::startUpgrade(float s)
+{
+    if (upgrader.joinable()) upgrader.join();
+    upgrading = true;
+    juce::Component::SafePointer<Panel> self(this);
+    upgrader = std::thread([this, self, s] {
+        auto r = rackCoat(s, &abortUpgrade);
+        auto p = abortUpgrade.load() ? juce::Image() : palCoat(s, &abortUpgrade);
+        if (abortUpgrade.load() || !r.isValid() || !p.isValid()) return;
+        juce::MessageManager::callAsync([self, r, p, s] {
+            if (self == nullptr) return;
+            if (s > coatScale) {
+                delete rackImg; delete palImg;
+                rackImg = new juce::Image(r); palImg = new juce::Image(p); coatScale = s;
+            }
+            self->composeFace(coatScale);
+            self->upgrading = false;
+            self->repaint();
+        });
+    });
+}
+
 void Panel::paintFace(juce::Graphics &g)
 {
     auto &F = Fonts::get();
-    if (rackImg == nullptr) {
-        /* where hands rest on the rack: around the dial, under the mode buttons; two fingerprints near the LCD */
-        std::vector<juce::Rectangle<float>> wear = { { 1700, 100, 160, 150 }, { 400, 320, 650, 30 }, { 1180, 120, 300, 150 } };
-        std::vector<jn_art::Print> prints = { { { 1128, 120 }, 8.5f, 0.4f, 11 }, { { 1655, 330 }, 9.0f, -0.3f, 12 },
-                                               { { 360, 150 }, 8.0f, 1.2f, 13 } };
-        rackImg = new juce::Image(jn_art::paint(W, RACK_H, C_RACK, 0x990u, lamp, wear, prints));
-    }
-    if (palImg == nullptr) {
-        std::vector<juce::Rectangle<float>> wear = { { 140, 1060, 1800, 30 }, { 50, 500, 60, 300 }, { 860, 620, 120, 80 } };
-        std::vector<jn_art::Print> prints = { { { 1300, 1078 }, 9.0f, 0.2f, 21 }, { { 1898, 470 }, 8.5f, -0.8f, 22 },
-                                               { { 120, 1050 }, 9.5f, 0.9f, 23 } };
-        palImg = new juce::Image(jn_art::paint(W, H - PAL_Y, C_PAL, 0x800u, lamp - juce::Point<float>(0, (float)PAL_Y), wear, prints));
-    }
     g.fillAll(Colour(0xff0a0a0b));
     g.drawImage(*rackImg, juce::Rectangle<float>(0, 0, (float)W, (float)RACK_H), juce::RectanglePlacement::stretchToFit);
     g.drawImage(*palImg, juce::Rectangle<float>(0, (float)PAL_Y, (float)W, (float)(H - PAL_Y)), juce::RectanglePlacement::stretchToFit);
@@ -1029,7 +1089,7 @@ void Panel::paintFace(juce::Graphics &g)
         g.setColour(Colour(0x70000000)); g.fillEllipse(cx - d * 0.5f - 7, cy - d * 0.5f - 6, d + 14, d + 14);
         g.setColour(Colour(0x16ffffff)); g.drawEllipse(cx - d * 0.5f - 7, cy - d * 0.5f - 5, d + 14, d + 14, 0.8f);
         float size = d + 28.0f;
-        g.drawImage(jn_art::dial(d, 0xD1A1u), juce::Rectangle<float>(cx - size * 0.5f, cy - size * 0.5f, size, size), juce::RectanglePlacement::stretchToFit);
+        g.drawImage(jn_art::dial(d, 0xD1A1u, faceScale), juce::Rectangle<float>(cx - size * 0.5f, cy - size * 0.5f, size, size), juce::RectanglePlacement::stretchToFit);
         /* the scale round it: dots */
         for (int k = 0; k < 24; k++) {
             float a = (float)k / 24.0f * 2 * PI, R = d * 0.5f + 16.0f;
@@ -1074,7 +1134,7 @@ void Panel::paintFace(juce::Graphics &g)
             float r1 = R + (major ? 5.0f : 3.0f);
             g.drawLine(cx + std::sin(a) * R, cy - std::cos(a) * R, cx + std::sin(a) * r1, cy - std::cos(a) * r1, major ? 1.0f : 0.7f);
         }
-        g.drawImage(jn_art::knob(d, hashOf(k->label, k->getX(), k->getY())), juce::Rectangle<float>(cx - size * 0.5f, cy - size * 0.5f, size, size),
+        g.drawImage(jn_art::knob(d, hashOf(k->label, k->getX(), k->getY()), faceScale), juce::Rectangle<float>(cx - size * 0.5f, cy - size * 0.5f, size, size),
                     juce::RectanglePlacement::stretchToFit);
     }
     /* the printed labels: a white paint, each a hair off its place */
@@ -1096,11 +1156,22 @@ void Panel::paintFace(juce::Graphics &g)
 
 void Panel::paint(juce::Graphics &g)
 {
+    /* as many pixels as the screen shows (the window's size times the display's scale), up to 3 a unit: at first at
+       most 2 (quick), sharper ones made in the background */
+    float phys = g.getInternalContext().getPhysicalPixelScaleFactor();
+    float need = juce::jlimit(1.0f, 3.0f, std::ceil(phys * 2.0f) / 2.0f);
     if (!face.isValid()) {
-        face = juce::Image(juce::Image::ARGB, W * 2, H * 2, true);
-        juce::Graphics fg(face);
-        fg.addTransform(juce::AffineTransform::scale(2.0f));
-        paintFace(fg);
+        float s0 = juce::jmin(need, 2.0f);
+        if (rackImg == nullptr || coatScale < s0 - 0.01f) {
+            delete rackImg; delete palImg;
+            rackImg = new juce::Image(rackCoat(s0, nullptr)); palImg = new juce::Image(palCoat(s0, nullptr));
+            coatScale = s0;
+        }
+        composeFace(coatScale);
+    }
+    if (need > faceScale + 0.01f && !upgrading) {
+        if (coatScale >= need - 0.01f) composeFace(coatScale);
+        else startUpgrade(need);
     }
     g.drawImage(face, juce::Rectangle<float>(0, 0, (float)W, (float)H), juce::RectanglePlacement::stretchToFit);
 }
