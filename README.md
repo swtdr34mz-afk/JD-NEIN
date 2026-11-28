@@ -1,0 +1,65 @@
+# JD-NEIN
+
+A 24-voice linear synthesizer by **swtdr34mz**, after the Roland JD-990 "Super JD": every patch four tones (A, B,
+C, D), each its own synth with a wave generator (33 waves: the analogue shapes, the JD's synthesized and "sampled"
+timbres, noises and one-shot attacks), a resonant TVF (LPF, BPF, HPF), a TVA, three envelopes in the JD's T1-L1-T2-L2
+manner, two LFOs and two control slots; the pairs A&B and C&D joined by their STRUCTURE (MIX, SYNC, RING, SYNC+RING,
+X-MOD). Then the JD's effects: EQ, EFX A (DISTORTION, PHASER, SPECTRUM, ENHANCER in eight orders) and EFX B (CHORUS,
+DELAY, REVERB with ten types). The rack unit with its backlit LCD on top, a slider palette below.
+VST3 for Windows, VST3 / AU for the Mac, VST3 / LV2 for Linux.
+
+![JD-NEIN](docs/panel.png)
+
+## Download
+
+[Releases](https://github.com/swtdr34mz-afk/JD-NEIN/releases) → the newest → **JDNEIN-Windows.zip**,
+**JDNEIN-macOS.zip** or **JDNEIN-Linux.tar.gz**.
+
+## Installieren
+
+- **Windows:** Zip entpacken, den Ordner `JD-NEIN.vst3` nach `C:\Program Files\Common Files\VST3\` kopieren, in der
+  DAW die Plugins neu einlesen. Hersteller: swtdr34mz.
+- **Mac:** Zip entpacken. `JD-NEIN.vst3` nach `~/Library/Audio/Plug-Ins/VST3/`, `JD-NEIN.component` nach
+  `~/Library/Audio/Plug-Ins/Components/` (Logic, Ableton als AU). Beim ersten Start meldet macOS ggf., dass der
+  Entwickler nicht verifiziert ist: Systemeinstellungen → Datenschutz & Sicherheit → *Trotzdem öffnen*.
+- **Linux:** `tar xzf JDNEIN-Linux.tar.gz`; `JD-NEIN.vst3` nach `~/.vst3/`, `JD-NEIN.lv2` nach `~/.lv2/`
+  (Bitwig, Reaper, Ardour). `JD-NEIN` ist die Standalone-App (JACK oder ALSA).
+
+## Bedienung
+
+Oben das Rack wie am JD-990, unten die Palette mit den Schiebereglern:
+
+- **TONE SELECT A–D** wählt den Tone, den die Palette und die EDIT-Seiten gerade bearbeiten (auch links an der
+  Palette). **TONE SW A–D** schaltet die Tones ein und aus.
+- **PLAY:** das Display zeigt den Patch, die vier Tones mit ihren Wellen, die Struktur und die Effekte. **VALUE**
+  (das Rad), **INC / DEC** oder **PAGE** blättern durch die Patches; ein Klick aufs Display öffnet die Liste nach
+  Kategorien.
+- **EDIT / COMMON / EFX:** die Seiten des JD – EDIT alles eines Tones (WG, Pitch-Hüllkurve, TVF, TVA, Bias, Hüllkurven,
+  LFOs, Control, Key Range), COMMON alles des Patches (Level, Oktave, Solo / Legato, Portamento, Bender, Structure,
+  Analog Feel, EQ, Stimmung), EFX alle Effekte. **PAGE < >** blättert, **CURSOR** wählt die Zeile, **VALUE** /
+  **INC / DEC** ändern sie. Auf dem Display selbst: eine Zeile anklicken und ziehen, oder das Mausrad.
+- **WRITE:** den Klang unter einem Namen speichern (Dokumente/JD-NEIN/Patches); er steht danach hinter den
+  Werks-Patches, auch in der Programmliste der DAW.
+- **Die Palette:** WG (Welle, Coarse, Fine, Random Pitch, LFO-Tiefen), PITCH ENV, TVF (Mode, Cutoff, Resonance, Key
+  Follow, Hüllkurve, Velocity, LFO), TVF ENV, TVA, TVA ENV, LFO 1 und 2 (Welle mit WAVE, Rate, Delay, Fade), die
+  Effekte mit ihren ON-Tasten, COMMON (Level, Portamento mit ON, Analog Feel). Wer einen Regler bewegt, sieht ihn
+  groß im Display.
+- **Regler:** ziehen (Shift: fein), Doppelklick: Grundwert, Mausrad. **Rechtsklick:** das Menü der DAW für diesen
+  Parameter (MIDI Learn, Automation …) – auch auf den Tasten und den Zeilen im Display. **CC 74** verschiebt den
+  Cutoff aller Tones um die Reglerstellung herum, ohne sie festzuhalten. Mod-Rad, Aftertouch, Expression (CC 11) und
+  Velocity über die Control-Slots, Sustain (CC 64).
+
+## Building
+
+    cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release
+
+JUCE 8 comes from GitHub (or `-DJN_JUCE_DIR=/path/to/JUCE`). The engine (`dsp/`) is plain C; its tests:
+
+    cd tests && cc -O2 -o demo demo.c ../dsp/*.c -lm && ./demo
+
+The factory patches are written in `tools/make_presets.py` (`python3 tools/make_presets.py > dsp/presets.c`).
+
+## License
+
+MPL-2.0. JD-NEIN is an independent tribute; JD-990 is a product of Roland, who have nothing to do with this plugin.
+No samples of the original are used: every wave is made from its spectrum.

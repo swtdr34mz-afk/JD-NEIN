@@ -1,0 +1,246 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 swtdr34mz (JD-NEIN) */
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include <cmath>
+
+/* ------------------------------------------------------------------------------- parameters --- */
+juce::String jnValueText(int i, float v)
+{
+    char t[40];
+    jn_value_text(i, v, t, (int)sizeof t);
+    return juce::String(t);
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout JnProcessor::createLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    std::vector<float> def((size_t)JN_NPARAM);
+    jn_preset_values(0, def.data());
+    for (int i = 0; i < JN_NPARAM; i++) {
+        const jn_param_t *d = jn_param_info(i);
+        juce::ParameterID id{ paramId(i), 1 };
+        if (d->kind == PK_CHOICE) {
+            juce::StringArray ch;
+            for (int k = 0; k < d->count; k++) ch.add(d->choice[k]);
+            layout.add(std::make_unique<juce::AudioParameterChoice>(id, d->name, ch, (int)def[(size_t)i]));
+        } else if (d->kind == PK_SWITCH) {
+            layout.add(std::make_unique<juce::AudioParameterChoice>(id, d->name, juce::StringArray{ "OFF", "ON" }, def[(size_t)i] > 0.5f ? 1 : 0));
+        } else {
+            layout.add(std::make_unique<juce::AudioParameterFloat>(
+                id, d->name, juce::NormalisableRange<float>(0.0f, 1.0f), def[(size_t)i],
+                juce::AudioParameterFloatAttributes().withStringFromValueFunction([i](float v, int) { return jnValueText(i, v); })));
+        }
+    }
+    return layout;
+}
+
+JnProcessor::JnProcessor()
+    : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts(*this, nullptr, "JDNEIN", createLayout())
+{
+    for (int i = 0; i < JN_NPARAM; i++) {
+        params.push_back(apvts.getParameter(paramId(i)));
+        raw.push_back(apvts.getRawParameterValue(paramId(i)));
+        sent[i] = -1.0f;
+    }
+    for (int t = 0; t < JN_NTONE; t++) toneMeter[t].store(0);
+    engine = jn_new(44100.0f);
+    uiScale.store(lastScale());
+    loadUserPresets();
+}
+
+static juce::File settingsFile()
+{
+    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("JD-NEIN").getChildFile("settings.xml");
+}
+float JnProcessor::lastScale()
+{
+    if (auto xml = juce::XmlDocument::parse(settingsFile()))
+        return (float)juce::jlimit(0.4, 1.5, xml->getDoubleAttribute("uiScale", 0.62));
+    return 0.62f;
+}
+void JnProcessor::rememberScale(float s)
+{
+    juce::XmlElement xml("JDNEINSETTINGS");
+    if (auto old = juce::XmlDocument::parse(settingsFile())) xml = *old;
+    xml.setAttribute("uiScale", (double)juce::jlimit(0.4f, 1.5f, s));
+    settingsFile().getParentDirectory().createDirectory();
+    xml.writeTo(settingsFile());
+}
+
+JnProcessor::~JnProcessor() { jn_free(engine); }
+
+bool JnProcessor::isBusesLayoutSupported(const BusesLayout &layouts) const
+{
+    auto out = layouts.getMainOutputChannelSet();
+    if (out != juce::AudioChannelSet::stereo() && out != juce::AudioChannelSet::mono()) return false;
+    return true;
+}
+
+void JnProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
+{
+    const juce::ScopedLock sl(stateLock);
+    mono.assign((size_t)juce::jmax(samplesPerBlock, 4096), 0.0f);
+    jn_set_rate(engine, (float)sampleRate);
+    for (int i = 0; i < JN_NPARAM; i++) sent[i] = -1.0f;
+    sendParams(true);
+    keyboardState.reset();
+}
+
+void JnProcessor::sendParams(bool all)
+{
+    for (int i = 0; i < JN_NPARAM; i++) {
+        float v = raw[(size_t)i]->load();
+        if (all || v != sent[i]) { jn_param(engine, i, v); sent[i] = v; }
+    }
+}
+
+void JnProcessor::setValue(int i, float v)
+{
+    auto *p = params[(size_t)i];
+    p->setValueNotifyingHost(p->convertTo0to1(juce::jlimit(0.0f, jn_param_max(i), v)));
+}
+
+/* ------------------------------------------------------------------------------------ MIDI --- */
+void JnProcessor::handleMidi(const juce::MidiMessage &m)
+{
+    if (m.isNoteOn()) { jn_note_on(engine, m.getNoteNumber(), m.getFloatVelocity()); midiActivity.store(1); }
+    else if (m.isNoteOff()) jn_note_off(engine, m.getNoteNumber());
+    else if (m.isPitchWheel()) jn_bend(engine, (float)(m.getPitchWheelValue() - 8192) / 8192.0f);
+    else if (m.isChannelPressure()) jn_pressure(engine, (float)m.getChannelPressureValue() / 127.0f);
+    else if (m.isAftertouch()) jn_pressure(engine, (float)m.getAfterTouchValue() / 127.0f);
+    else if (m.isController()) {
+        int cc = m.getControllerNumber(), v = m.getControllerValue();
+        if (cc == 1) jn_modwheel(engine, (float)v / 127.0f);
+        else if (cc == 11) jn_expression(engine, (float)v / 127.0f);
+        else if (cc == 64) jn_sustain(engine, v >= 64);
+        else if (cc == 74) jn_brightness(engine, (float)v / 127.0f);   /* (around every tone's CUTOFF slider: never holds it) */
+        else if (cc == 120 || cc == 123) jn_all_off(engine);
+    } else if (m.isAllNotesOff()) jn_all_off(engine);
+}
+
+void JnProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffer &midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const juce::ScopedTryLock sl(stateLock);
+    int n = buffer.getNumSamples();
+    if (!sl.isLocked()) { buffer.clear(); return; }
+    keyboardState.processNextMidiBuffer(midi, 0, n, true);
+    sendParams(false);
+    if (panicRequest.exchange(0)) jn_all_off(engine);
+    float *l = buffer.getWritePointer(0);
+    float *r = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr;
+    if (!r) { if (mono.size() < (size_t)n) mono.resize((size_t)n); r = mono.data(); }
+    int pos = 0;
+    for (const auto meta : midi) {
+        int at = juce::jlimit(0, n, meta.samplePosition);
+        if (at > pos) { jn_render(engine, l + pos, r + pos, at - pos); pos = at; }
+        handleMidi(meta.getMessage());
+    }
+    if (pos < n) jn_render(engine, l + pos, r + pos, n - pos);
+    if (buffer.getNumChannels() == 1) for (int i = 0; i < n; i++) l[i] = 0.5f * (l[i] + r[i]);
+    for (int c = 2; c < buffer.getNumChannels(); c++) buffer.clear(c, 0, n);
+    for (int t = 0; t < JN_NTONE; t++) toneMeter[t].store(jn_tone_level(engine, t));
+    meter.store(jn_level(engine));
+    voices.store(jn_active(engine));
+}
+
+/* -------------------------------------------------------------------------------- programs --- */
+static bool keptOnProgramChange(int i) { return i == P_TUNE || i == P_VOLUME || i == P_EDIT_TONE; }   /* (settings, not sound) */
+
+void JnProcessor::setCurrentProgram(int index)
+{
+    if (index < 0 || index >= getNumPrograms()) return;
+    program = index;
+    std::vector<float> v((size_t)JN_NPARAM);
+    if (index < JN_NPRESETS) jn_preset_values(index, v.data());
+    else v = userPresets[(size_t)(index - JN_NPRESETS)].v;
+    for (int i = 0; i < JN_NPARAM; i++) {
+        if (keptOnProgramChange(i)) continue;
+        auto *p = params[(size_t)i];
+        p->setValueNotifyingHost(p->convertTo0to1(v[(size_t)i]));
+    }
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
+}
+
+const juce::String JnProcessor::getProgramName(int index)
+{
+    if (index >= 0 && index < JN_NPRESETS) return JN_PRESETS[index].name;
+    if (index >= JN_NPRESETS && index < getNumPrograms()) return userPresets[(size_t)(index - JN_NPRESETS)].name;
+    return {};
+}
+
+juce::File JnProcessor::presetFolder()
+{
+    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("JD-NEIN").getChildFile("Patches");
+}
+
+void JnProcessor::loadUserPresets()
+{
+    userPresets.clear();
+    auto files = presetFolder().findChildFiles(juce::File::findFiles, false, "*.jdn");
+    files.sort();
+    std::vector<float> def((size_t)JN_NPARAM);
+    jn_preset_values(0, def.data());
+    for (auto &f : files)
+        if (auto xml = juce::XmlDocument::parse(f)) {
+            if (!xml->hasTagName("JDNPATCH")) continue;
+            UserPreset u;
+            u.name = xml->getStringAttribute("name", f.getFileNameWithoutExtension());
+            u.v.resize((size_t)JN_NPARAM);
+            for (int i = 0; i < JN_NPARAM; i++)
+                u.v[(size_t)i] = juce::jlimit(0.0f, jn_param_max(i), (float)xml->getDoubleAttribute("p" + juce::String(i), def[(size_t)i]));
+            userPresets.push_back(std::move(u));
+        }
+}
+
+int JnProcessor::savePreset(const juce::String &name)
+{
+    auto clean = name.trim().toUpperCase().substring(0, 16);
+    if (clean.isEmpty()) return -1;
+    juce::XmlElement xml("JDNPATCH");
+    xml.setAttribute("name", clean);
+    xml.setAttribute("version", 1);
+    for (int i = 0; i < JN_NPARAM; i++) xml.setAttribute("p" + juce::String(i), (double)value(i));
+    auto folder = presetFolder();
+    folder.createDirectory();
+    if (!xml.writeTo(folder.getChildFile(juce::File::createLegalFileName(clean) + ".jdn"))) return -1;
+    loadUserPresets();
+    for (size_t i = 0; i < userPresets.size(); i++)
+        if (userPresets[i].name == clean) {
+            program = JN_NPRESETS + (int)i;
+            updateHostDisplay(ChangeDetails().withProgramChanged(true));
+            return program;
+        }
+    return -1;
+}
+
+void JnProcessor::copyTone(int from, int to)
+{
+    if (from == to) return;
+    for (int i = 0; i < TP_COUNT; i++) setValue(TP(to, i), value(TP(from, i)));
+}
+
+/* ----------------------------------------------------------------------------------- state --- */
+void JnProcessor::getStateInformation(juce::MemoryBlock &dest)
+{
+    auto state = apvts.copyState();
+    std::unique_ptr<juce::XmlElement> xml(state.createXml());
+    xml->setAttribute("program", program);
+    xml->setAttribute("uiScale", (double)uiScale.load());
+    copyXmlToBinary(*xml, dest);
+}
+
+void JnProcessor::setStateInformation(const void *data, int size)
+{
+    std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, size));
+    if (!xml || !xml->hasTagName(apvts.state.getType())) return;
+    program = juce::jlimit(0, getNumPrograms() - 1, xml->getIntAttribute("program", 0));
+    uiScale.store((float)juce::jlimit(0.4, 1.5, xml->getDoubleAttribute("uiScale", (double)lastScale())));
+    apvts.replaceState(juce::ValueTree::fromXml(*xml));
+}
+
+juce::AudioProcessorEditor *JnProcessor::createEditor() { return new JnEditor(*this); }
+
+juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter() { return new JnProcessor(); }
