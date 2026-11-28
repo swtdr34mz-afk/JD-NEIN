@@ -1,0 +1,233 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 swtdr34mz (JD-NEIN) */
+/* The engine's tests: every factory patch played (a chord, a line, a low and a high note) - no NaN, no silence, no
+ * clipping far over 0 dBFS, the voices ending after their release; the structures, SOLO, the key ranges, the
+ * effects; the CPU. Every patch also written as a WAV (out/NN-name.wav) to listen to.
+ *   cc -O2 -o demo demo.c ../dsp/[a-z]*.c -lm && ./demo                                                                */
+#include "../dsp/jdn.h"
+#include "../dsp/presets.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define SR 48000
+static int fails = 0;
+static void check(int ok, const char *what) { printf("  [%s] %s\n", ok ? " ok " : "FAIL", what); if (!ok) fails++; }
+
+static void load(jn_t *u, int preset)
+{
+    float v[JN_NPARAM];
+    jn_preset_values(preset, v);
+    for (int i = 0; i < JN_NPARAM; i++) jn_param(u, i, v[i]);
+}
+
+static void wav(const char *path, const float *l, const float *r, int n)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    int bytes = n * 4;
+    unsigned char h[44] = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 2, 0,
+                            0x80, 0xBB, 0, 0, 0, 0xEE, 2, 0, 4, 0, 16, 0, 'd', 'a', 't', 'a', 0, 0, 0, 0 };
+    int riff = 36 + bytes;
+    memcpy(h + 4, &riff, 4); memcpy(h + 40, &bytes, 4);
+    fwrite(h, 1, 44, f);
+    for (int i = 0; i < n; i++) {
+        float a = l[i], b = r[i];
+        short s[2] = { (short)lrintf(fmaxf(-1, fminf(1, a)) * 32767), (short)lrintf(fmaxf(-1, fminf(1, b)) * 32767) };
+        fwrite(s, 2, 2, f);
+    }
+    fclose(f);
+}
+
+typedef struct { float peak, rms; int nan; } stats_t;
+static stats_t render(jn_t *u, float *l, float *r, int n)
+{
+    stats_t s = { 0, 0, 0 };
+    double sum = 0;
+    for (int pos = 0; pos < n; pos += 256) {
+        int m = n - pos < 256 ? n - pos : 256;
+        jn_render(u, l + pos, r + pos, m);
+    }
+    for (int i = 0; i < n; i++) {
+        if (!isfinite(l[i]) || !isfinite(r[i])) { s.nan = 1; l[i] = r[i] = 0; }
+        float a = fmaxf(fabsf(l[i]), fabsf(r[i]));
+        if (a > s.peak) s.peak = a;
+        sum += (double)l[i] * l[i] + (double)r[i] * r[i];
+    }
+    s.rms = (float)sqrt(sum / (2.0 * n));
+    return s;
+}
+
+/* a performance: a chord, then a line, a low note and a high note; the key let go and the tail */
+static void play(jn_t *u, float *l, float *r, int total)
+{
+    int seg = SR / 2, pos = 0;
+    int chord[4] = { 60, 64, 67, 71 };
+    for (int k = 0; k < 4; k++) jn_note_on(u, chord[k], 0.8f);
+    render(u, l, r, seg * 3); pos += seg * 3;
+    for (int k = 0; k < 4; k++) jn_note_off(u, chord[k]);
+    render(u, l + pos, r + pos, seg); pos += seg;
+    int line[6] = { 48, 55, 60, 62, 67, 72 };
+    for (int k = 0; k < 6; k++) {
+        jn_note_on(u, line[k], 0.5f + 0.08f * (float)k);
+        render(u, l + pos, r + pos, seg / 2); pos += seg / 2;
+        jn_note_off(u, line[k]);
+    }
+    jn_note_on(u, 28, 1.0f); render(u, l + pos, r + pos, seg); pos += seg; jn_note_off(u, 28);
+    jn_note_on(u, 96, 1.0f); render(u, l + pos, r + pos, seg); pos += seg; jn_note_off(u, 96);
+    render(u, l + pos, r + pos, total - pos);
+}
+
+int main(void)
+{
+    if (system("mkdir -p out")) {}
+    const int N = SR * 12;
+    float *l = (float *)calloc(N, sizeof(float)), *r = (float *)calloc(N, sizeof(float));
+    char what[200];
+
+    printf("the factory patches (%d)\n", JN_NPRESETS);
+    double cpu = 0;
+    for (int p = 0; p < JN_NPRESETS; p++) {
+        jn_t *u = jn_new(SR);
+        load(u, p);
+        clock_t c0 = clock();
+        play(u, l, r, N);
+        cpu += (double)(clock() - c0) / CLOCKS_PER_SEC;
+        stats_t s;
+        s.peak = 0; s.nan = 0;
+        double sum = 0;
+        for (int i = 0; i < N; i++) {
+            if (!isfinite(l[i]) || !isfinite(r[i])) s.nan = 1;
+            float a = fmaxf(fabsf(l[i]), fabsf(r[i]));
+            if (a > s.peak) s.peak = a;
+            sum += (double)l[i] * l[i];
+        }
+        s.rms = (float)sqrt(sum / N);
+        snprintf(what, sizeof what, "%2d %-16s peak %5.2f  rms %6.4f", p, JN_PRESETS[p].name, s.peak, s.rms);
+        check(!s.nan && s.peak > 0.02f && s.peak < 1.6f, what);
+        /* everything let go: the voices end (the reverb's tail aside) */
+        float tail[SR];
+        float tr[SR];
+        for (int k = 0; k < 30 && jn_active(u) > 0; k++) render(u, tail, tr, SR);
+        snprintf(what, sizeof what, "   %s: the voices end after their release", JN_PRESETS[p].name);
+        check(jn_active(u) == 0, what);
+        char path[128], name[40];
+        snprintf(name, sizeof name, "%s", JN_PRESETS[p].name);
+        for (char *c = name; *c; c++) if (*c == ' ' || *c == '/' || *c == '.') *c = '_';
+        snprintf(path, sizeof path, "out/%02d-%s.wav", p, name);
+        wav(path, l, r, N);
+        jn_free(u);
+    }
+    printf("  CPU: %.1f %% of real time for a patch (12 s, the chord and the line)\n", 100.0 * cpu / JN_NPRESETS / 12.0);
+    check(cpu / JN_NPRESETS / 12.0 < 0.25, "the CPU: below 25 % of real time on one core");
+
+    printf("the voices\n");
+    {
+        jn_t *u = jn_new(SR);
+        load(u, 1);
+        for (int n = 0; n < 40; n++) jn_note_on(u, 40 + n, 0.7f);
+        render(u, l, r, SR / 4);
+        check(jn_active(u) == JN_NVOICE, "40 keys: 24 voices (the rest stolen)");
+        jn_all_off(u);
+        check(jn_active(u) == 0, "ALL OFF");
+        jn_param(u, P_KEYMODE, KM_SOLO);
+        jn_note_on(u, 60, 1); jn_note_on(u, 64, 1); jn_note_on(u, 67, 1);
+        render(u, l, r, SR / 4);
+        check(jn_active(u) == 1, "SOLO: one voice");
+        jn_note_off(u, 67); jn_note_off(u, 64); jn_note_off(u, 60);
+        for (int k = 0; k < 12; k++) render(u, l, r, SR);
+        check(jn_active(u) == 0, "SOLO: let go, silent");
+        jn_free(u);
+    }
+    printf("the key ranges\n");
+    {
+        int p = -1;
+        for (int i = 0; i < JN_NPRESETS; i++) if (!strcmp(JN_PRESETS[i].name, "Split Bass/Pad")) p = i;
+        jn_t *u = jn_new(SR);
+        load(u, p);
+        jn_note_on(u, 40, 1); render(u, l, r, SR / 4);
+        check(jn_tone_level(u, 0) > 0.01f && jn_tone_level(u, 1) == 0, "a low key: tone A, not B");
+        jn_note_off(u, 40); jn_all_off(u);
+        jn_note_on(u, 72, 1); render(u, l, r, SR);
+        check(jn_tone_level(u, 0) == 0 && jn_tone_level(u, 1) > 0.01f, "a high key: tone B, not A");
+        jn_free(u);
+    }
+    printf("the structures (A and B: a saw each, B a fifth up)\n");
+    {
+        float base = 0;
+        for (int st = 0; st <= ST_XMOD; st++) {
+            jn_t *u = jn_new(SR);
+            load(u, 0);
+            jn_param(u, TP(1, TP_ON), 1);
+            jn_param(u, TP(1, TP_COARSE), 0.5f + 7.0f / 96.0f);
+            jn_param(u, TP(0, TP_WAVE), WV_SINE);
+            jn_param(u, P_STRUCT_AB, (float)st);
+            jn_param(u, P_CH_ON, 0); jn_param(u, P_RV_ON, 0);
+            jn_note_on(u, 57, 1);
+            stats_t s = render(u, l, r, SR / 2);
+            static const char *const N[] = { "MIX", "SYNC", "RING", "SYNC+RING", "X-MOD" };
+            /* each changes the sound: the samples differ from MIX's */
+            double d = 0;
+            static float ref[SR / 2];
+            if (st == 0) { memcpy(ref, l, sizeof ref); base = s.rms; }
+            else for (int i = 0; i < SR / 2; i++) d += fabs(l[i] - ref[i]);
+            snprintf(what, sizeof what, "%-9s rms %.3f %s", N[st], s.rms, st ? "(differs from MIX)" : "");
+            check(!s.nan && s.rms > 0.005f && (st == 0 || d > 1.0), what);
+            jn_free(u);
+        }
+        (void)base;
+    }
+    printf("the effects (each on its own, the INIT saw)\n");
+    {
+        static const int SW[] = { P_DS_ON, P_PH_ON, P_SP_ON, P_EH_ON, P_CH_ON, P_DL_ON, P_RV_ON };
+        static const char *const N[] = { "DISTORTION", "PHASER", "SPECTRUM", "ENHANCER", "CHORUS", "DELAY", "REVERB" };
+        for (int e = 0; e < 7; e++) {
+            jn_t *u = jn_new(SR);
+            load(u, 0);
+            for (int k = 0; k < 7; k++) jn_param(u, SW[k], 0);
+            jn_param(u, SW[e], 1);
+            if (SW[e] == P_SP_ON) { jn_param(u, P_SP_B3, 1.0f); jn_param(u, P_SP_B6, 0.0f); }
+            jn_note_on(u, 52, 1);
+            stats_t s = render(u, l, r, SR);
+            jn_note_off(u, 52);
+            stats_t t = render(u, l, r, SR);
+            snprintf(what, sizeof what, "%-10s peak %.2f, after the key %.4f", N[e], s.peak, t.rms);
+            check(!s.nan && !t.nan && s.peak > 0.05f && s.peak < 1.6f, what);
+            jn_free(u);
+        }
+        for (int ty = 0; ty < NRV; ty++) {
+            jn_t *u = jn_new(SR);
+            load(u, 0);
+            jn_param(u, P_RV_TYPE, (float)ty); jn_param(u, P_RV_TIME, 0.8f); jn_param(u, P_RV_LEVEL, 1.0f);
+            jn_note_on(u, 60, 1); render(u, l, r, SR / 4); jn_note_off(u, 60);
+            stats_t s = render(u, l, r, SR * 2);
+            snprintf(what, sizeof what, "REVERB type %d: stable (peak %.2f)", ty, s.peak);
+            check(!s.nan && s.peak < 2.0f, what);
+            jn_free(u);
+        }
+    }
+    printf("CC 74\n");
+    {
+        jn_t *u = jn_new(SR);
+        load(u, 0);
+        jn_param(u, TP(0, TP_CUTOFF), 0.4f);
+        jn_param(u, P_CH_ON, 0); jn_param(u, P_RV_ON, 0);
+        jn_note_on(u, 48, 1);
+        /* the brightness: how much the signal moves from one sample to the next (the highs) */
+        double hi[2] = { 0, 0 };
+        for (int k = 0; k < 2; k++) {
+            if (k) jn_brightness(u, 1.0f);
+            render(u, l, r, SR / 2);
+            for (int i = SR / 4; i < SR / 2; i++) hi[k] += (double)(l[i] - l[i - 1]) * (l[i] - l[i - 1]) * 1e4;
+        }
+        snprintf(what, sizeof what, "CC 74 up: brighter (%.1f -> %.1f)", hi[0], hi[1]);
+        check(hi[1] > hi[0] * 1.5, what);
+        check(fabsf(jn_get(u, TP(0, TP_CUTOFF)) - 0.4f) < 1e-6f, "the CUTOFF slider stays where it is");
+        jn_free(u);
+    }
+    printf(fails ? "\n%d FAILED\n" : "\nall ok\n", fails);
+    free(l); free(r);
+    return fails ? 1 : 0;
+}

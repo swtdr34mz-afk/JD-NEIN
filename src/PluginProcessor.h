@@ -1,0 +1,81 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 swtdr34mz (JD-NEIN) */
+/* JD-NEIN as a plugin (VST3, AU on the Mac, LV2 and VST3 on Linux) and a standalone app: the engine (dsp/jdn.h),
+ * its parameters for the host (automation, MIDI learn through the host, saved with the project), the factory patches
+ * as the host's programs, MIDI in, the user's own patches. */
+#pragma once
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <atomic>
+#include "jdn.h"
+#include "presets.h"
+
+class JnProcessor : public juce::AudioProcessor
+{
+public:
+    JnProcessor();
+    ~JnProcessor() override;
+
+    void prepareToPlay(double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported(const BusesLayout &layouts) const override;
+    void processBlock(juce::AudioBuffer<float> &, juce::MidiBuffer &) override;
+
+    juce::AudioProcessorEditor *createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "JD-NEIN"; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 12.0; }
+
+    int getNumPrograms() override { return JN_NPRESETS + (int)userPresets.size(); }
+    int getCurrentProgram() override { return program; }
+    void setCurrentProgram(int index) override;
+    const juce::String getProgramName(int index) override;
+    void changeProgramName(int, const juce::String &) override {}
+
+    void getStateInformation(juce::MemoryBlock &destData) override;
+    void setStateInformation(const void *data, int sizeInBytes) override;
+
+    /* the user's own patches (WRITE): files in Documents/JD-NEIN/Patches, after the factory ones */
+    struct UserPreset { juce::String name; std::vector<float> v; };
+    std::vector<UserPreset> userPresets;
+    static juce::File presetFolder();
+    void loadUserPresets();
+    int savePreset(const juce::String &name);
+    /* a tone copied onto another (the display's TONE COPY) */
+    void copyTone(int from, int to);
+
+    juce::AudioProcessorValueTreeState apvts;
+    static juce::String paramId(int i) { return "p" + juce::String(i); }
+    juce::RangedAudioParameter *param(int i) const { return params[(size_t)i]; }
+    float value(int i) const { auto *p = params[(size_t)i]; return p->convertFrom0to1(p->getValue()); }
+    void setValue(int i, float v);
+
+    std::atomic<int> panicRequest{0};
+    std::atomic<float> uiScale{0.62f};        /* the window's size (the panel's scale), saved with the project */
+    static float lastScale();
+    static void rememberScale(float s);
+    juce::MidiKeyboardState keyboardState;
+
+    /* for the panel (written each block) */
+    std::atomic<float> toneMeter[JN_NTONE];
+    std::atomic<float> meter{0.0f};
+    std::atomic<int> voices{0};
+    std::atomic<int> midiActivity{0};
+
+private:
+    jn_t *engine = nullptr;
+    std::vector<juce::RangedAudioParameter *> params;
+    std::vector<std::atomic<float> *> raw;
+    float sent[JN_NPARAM];
+    std::vector<float> mono;
+    int program = 0;
+    juce::CriticalSection stateLock;
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    void handleMidi(const juce::MidiMessage &m);
+    void sendParams(bool all);
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(JnProcessor)
+};
