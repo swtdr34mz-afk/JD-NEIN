@@ -113,6 +113,8 @@ void JnProcessor::handleMidi(const juce::MidiMessage &m)
     else if (m.isController()) {
         int cc = m.getControllerNumber(), v = m.getControllerValue();
         if (cc == 1) jn_modwheel(engine, (float)v / 127.0f);
+        else if (cc == 2) jn_breath(engine, (float)v / 127.0f);
+        else if (cc == 4) jn_foot(engine, (float)v / 127.0f);
         else if (cc == 11) jn_expression(engine, (float)v / 127.0f);
         else if (cc == 64) jn_sustain(engine, v >= 64);
         else if (cc == 74) jn_brightness(engine, (float)v / 127.0f);   /* (around every tone's CUTOFF slider: never holds it) */

@@ -1,11 +1,16 @@
 # JD-NEIN
 
-A 24-voice linear synthesizer by **swtdr34mz**, after the Roland JD-990 "Super JD": every patch four tones (A, B,
-C, D), each its own synth with a wave generator (33 waves: the analogue shapes, the JD's synthesized and "sampled"
-timbres, noises and one-shot attacks), a resonant TVF (LPF, BPF, HPF), a TVA, three envelopes in the JD's T1-L1-T2-L2
-manner, two LFOs and two control slots; the pairs A&B and C&D joined by their STRUCTURE (MIX, SYNC, RING, SYNC+RING,
-X-MOD). Then the JD's effects: EQ, EFX A (DISTORTION, PHASER, SPECTRUM, ENHANCER in eight orders) and EFX B (CHORUS,
-DELAY, REVERB with ten types). The rack unit with its backlit LCD on top, a slider palette below.
+A 24-voice linear synthesizer by **swtdr34mz**, after the Roland JD-990 "Super JD", built to its owner's manual:
+every patch four tones (A, B, C, D), each its own synth - a wave generator (89 waves made from recipes, no samples:
+the analogue shapes, spectra, choirs and string sections that breathe and bow, brass that blats, pianos, FM keys and
+bells, mallets with their own decaying partials, plucked strings, noises and one-shot attacks), FXM, TONE DELAY
+(NORMAL, HOLD, K-OFF N, K-OFF D, PLAYMATE), a resonant TVF (LPF, BPF, HPF) that bites and clips like the JD's, a TVA
+with PAN, RND and ALT panning, three envelopes in the JD's T1-L1-T2-L2-T3-Ls manner with velocity, time velocity and
+time key follow, two LFOs with their own pitch, TVF and TVA depths, a control matrix (two sources, four destinations
+each), velocity curves and velocity ranges; the pairs A&B and C&D joined by their STRUCTURE (TYPE 1-6: apart, the
+filters doubled, the ring modulator before or after them). Then the JD's effects: EQ, GROUP A (DISTORTION, PHASER,
+SPECTRUM, ENHANCER in any of 24 orders), GROUP B (CHORUS, the triple-tap DELAY, REVERB with ten types, in any of six
+orders), BALANCE and two FX controls. The rack unit with its backlit LCD on top, a slider palette below.
 VST3 for Windows, VST3 / AU for the Mac, VST3 / LV2 for Linux.
 
 ![JD-NEIN](docs/panel.png)
@@ -57,7 +62,7 @@ JUCE 8 comes from GitHub (or `-DJN_JUCE_DIR=/path/to/JUCE`). The engine (`dsp/`)
 
     cd tests && cc -O2 -o demo demo.c ../dsp/*.c -lm && ./demo
 
-The factory patches are written in `tools/make_presets.py` (`python3 tools/make_presets.py > dsp/presets.c`).
+The factory patches are written in `tools/make_presets.py` (`python3 tools/make_presets.py > dsp/presets.c`); their levels evened out by `tests/demo --loud` (it writes `tools/loudness.txt`, which the generator reads).
 
 ## License
 

@@ -340,24 +340,20 @@ void Lcd::compose()
         juce::String name = P.getProgramName(prog);
         text(0, 12, name.substring(0, 20), false, 2);
         fill(0, 31, DW, 1);
-        static const char *const WN[NWAVE] = { "SAW", "SQUARE", "PULSE25", "PULSE12", "TRIANGL", "SINE", "SYNSAW", "FATSAW", "FEEDBK",
-                                               "SPECT 1", "SPECT 2", "SPECT 3", "WIRESTR", "SYNBASS", "ORGAN", "ORGAN 2", "E.PIANO", "CLAV",
-                                               "BELL", "METAL", "GLASS", "AAH", "OOH", "BRASS", "STRINGS", "DIGI 1", "DIGI 2",
-                                               "NOISE", "PINK", "BREATH", "PICK", "HAMMER", "CHIFF" };
         for (int t = 0; t < JN_NTONE; t++) {
             bool on = P.value(TP(t, TP_ON)) > 0.5f;
             int x = t * 60, w = 59;
-            int wv = juce::jlimit(0, NWAVE - 1, (int)std::lround(P.value(TP(t, TP_WAVE))));
-            juce::String s = juce::String::charToString((juce::juce_wchar)('A' + t)) + " " + (on ? WN[wv] : "OFF");
+            int wv = juce::jlimit(0, JN_NWAVE - 1, (int)std::lround(P.value(TP(t, TP_WAVE))));
+            juce::String wn = juce::String(JN_WAVES[wv].name).toUpperCase().removeCharacters(" .").substring(0, 7);
+            juce::String s = juce::String::charToString((juce::juce_wchar)('A' + t)) + " " + (on ? wn : juce::String("OFF"));
             if (on) { fill(x, 34, w, 10); text(x + 2, 35, s, true); }
             else { frame(x, 34, w, 10); text(x + 2, 35, s); }
             if (t == panel.tone()) fill(x + 2, 45, w - 4, 1);
             float m = P.toneMeter[t].load();
             if (on && m > 0.003f) fill(x + w - 4, 44 - (int)juce::jlimit(1.0f, 9.0f, m * 12.0f), 2, (int)juce::jlimit(1.0f, 9.0f, m * 12.0f));
         }
-        static const char *const SN[] = { "MIX", "SYNC", "RING", "SY+RG", "XMOD" };
-        int ab = juce::jlimit(0, 4, (int)std::lround(P.value(P_STRUCT_AB))), cd = juce::jlimit(0, 4, (int)std::lround(P.value(P_STRUCT_CD)));
-        text(0, 48, juce::String("AB:") + SN[ab] + " CD:" + SN[cd]);
+        int ab = juce::jlimit(0, 5, (int)std::lround(P.value(P_STRUCT_AB))), cd = juce::jlimit(0, 5, (int)std::lround(P.value(P_STRUCT_CD)));
+        text(0, 48, "AB:TYPE" + juce::String(ab + 1) + " CD:TYPE" + juce::String(cd + 1));
         juce::String vc = "VOICE " + juce::String(P.voices.load()).paddedLeft('0', 2);
         text(DW - 6 * vc.length() - 1, 48, vc);
         static const char *const FX[7] = { "DS", "PH", "SP", "EH", "CH", "DL", "RV" };
@@ -501,48 +497,58 @@ std::vector<Page> Panel::pages(Mode m) const
 {
     switch (m) {
     case EDIT:
-        return { { "TONE", { T_(TP_ON), T_(TP_KEY_LO), T_(TP_KEY_HI) } },
-                 { "WG", { T_(TP_WAVE), T_(TP_COARSE), T_(TP_FINE), T_(TP_RANDOM) } },
-                 { "WG PITCH", { T_(TP_PKF), T_(TP_BENDER), T_(TP_P_LFO1), T_(TP_P_LFO2) } },
-                 { "PITCH ENV", { T_(TP_PE_DEPTH), T_(TP_PE_VELO), T_(TP_PE_L0), T_(TP_PE_T1) } },
-                 { "PITCH ENV 2", { T_(TP_PE_L1), T_(TP_PE_T2), T_(TP_PE_T3), T_(TP_PE_L3) } },
+        return { { "TONE", { T_(TP_ON), T_(TP_KEY_LO), T_(TP_KEY_HI), T_(TP_HOLD) } },
+                 { "VELO RANGE", { T_(TP_VR_MODE), T_(TP_VR_POINT), T_(TP_VR_FADE), T_(TP_VCURVE) } },
+                 { "WG WAVE", { T_(TP_WAVE), T_(TP_FXM_COLOR), T_(TP_FXM_DEPTH), T_(TP_SYNC) } },
+                 { "TONE DELAY", { T_(TP_TD_MODE), T_(TP_TD_TIME) } },
+                 { "WG PITCH", { T_(TP_COARSE), T_(TP_FINE), T_(TP_RANDOM), T_(TP_PKF) } },
+                 { "WG PITCH 2", { T_(TP_BENDER), T_(TP_PE_DEPTH), T_(TP_PE_VELO), T_(TP_PE_TVELO) } },
+                 { "PITCH ENV", { T_(TP_PE_L0), T_(TP_PE_T1), T_(TP_PE_L1), T_(TP_PE_T2) } },
+                 { "PITCH ENV 2", { T_(TP_PE_LS), T_(TP_PE_T3), T_(TP_PE_L3), T_(TP_PE_TKF) } },
                  { "TVF", { T_(TP_F_MODE), T_(TP_CUTOFF), T_(TP_RES), T_(TP_F_KF) } },
-                 { "TVF MOD", { T_(TP_F_ENV), T_(TP_F_VELO), T_(TP_F_LFOSEL), T_(TP_F_LFO) } },
+                 { "TVF ENV DEPTH", { T_(TP_F_ENV), T_(TP_F_VELO), T_(TP_F_TVELO), T_(TP_F_TKF) } },
                  { "TVF ENV", { T_(TP_FE_T1), T_(TP_FE_L1), T_(TP_FE_T2), T_(TP_FE_L2) } },
-                 { "TVF ENV 2", { T_(TP_FE_T3), T_(TP_FE_SUS), T_(TP_FE_T4), T_(TP_FE_L4) } },
-                 { "TVF ENV 3", { T_(TP_FE_TKF) } },
-                 { "TVA", { T_(TP_LEVEL), T_(TP_VELO), T_(TP_PAN), T_(TP_PAN_KF) } },
-                 { "TVA MOD", { T_(TP_A_LFOSEL), T_(TP_A_LFO) } },
+                 { "TVF ENV 2", { T_(TP_FE_T3), T_(TP_FE_LS), T_(TP_FE_T4), T_(TP_FE_L4) } },
+                 { "TVA", { T_(TP_LEVEL), T_(TP_VELO), T_(TP_A_TVELO), T_(TP_A_TKF) } },
+                 { "TVA PAN", { T_(TP_PAN), T_(TP_PAN_MODE), T_(TP_PAN_KF) } },
                  { "TVA BIAS", { T_(TP_BIAS_DIR), T_(TP_BIAS_PT), T_(TP_BIAS_LVL) } },
                  { "TVA ENV", { T_(TP_AE_T1), T_(TP_AE_L1), T_(TP_AE_T2), T_(TP_AE_L2) } },
-                 { "TVA ENV 2", { T_(TP_AE_T3), T_(TP_AE_SUS), T_(TP_AE_T4), T_(TP_AE_TKF) } },
+                 { "TVA ENV 2", { T_(TP_AE_T3), T_(TP_AE_LS), T_(TP_AE_T4) } },
                  { "LFO 1", { T_(TP_L1_WAVE), T_(TP_L1_RATE), T_(TP_L1_DELAY), T_(TP_L1_FADE) } },
                  { "LFO 1 2", { T_(TP_L1_OFS), T_(TP_L1_KEY) } },
+                 { "LFO 1 DEPTH", { T_(TP_L1_PITCH), T_(TP_L1_TVF), T_(TP_L1_TVA) } },
                  { "LFO 2", { T_(TP_L2_WAVE), T_(TP_L2_RATE), T_(TP_L2_DELAY), T_(TP_L2_FADE) } },
                  { "LFO 2 2", { T_(TP_L2_OFS), T_(TP_L2_KEY) } },
-                 { "CONTROL 1", { T_(TP_C1_SRC), T_(TP_C1_DST), T_(TP_C1_AMT) } },
-                 { "CONTROL 2", { T_(TP_C2_SRC), T_(TP_C2_DST), T_(TP_C2_AMT) } } };
+                 { "LFO 2 DEPTH", { T_(TP_L2_PITCH), T_(TP_L2_TVF), T_(TP_L2_TVA) } },
+                 { "CONTROL 1", { T_(TP_C1_D1), T_(TP_C1_A1), T_(TP_C1_D2), T_(TP_C1_A2) } },
+                 { "CONTROL 1 2", { T_(TP_C1_D3), T_(TP_C1_A3), T_(TP_C1_D4), T_(TP_C1_A4) } },
+                 { "CONTROL 2", { T_(TP_C2_D1), T_(TP_C2_A1), T_(TP_C2_D2), T_(TP_C2_A2) } },
+                 { "CONTROL 2 2", { T_(TP_C2_D3), T_(TP_C2_A3), T_(TP_C2_D4), T_(TP_C2_A4) } } };
     case COMMON:
-        return { { "COMMON", { C_(P_LEVEL), C_(P_PAN), C_(P_OCTAVE), C_(P_KEYMODE) } },
-                 { "SOLO/PORTA", { C_(P_LEGATO), C_(P_PORTA), C_(P_PORTA_TIME) } },
-                 { "BENDER", { C_(P_BEND_DN), C_(P_BEND_UP), C_(P_AT_BEND) } },
-                 { "STRUCTURE", { C_(P_STRUCT_AB), C_(P_STRUCT_CD), C_(P_ANALOG) } },
+        return { { "COMMON", { C_(P_LEVEL), C_(P_PAN), C_(P_OCTAVE), C_(P_ANALOG) } },
+                 { "STRUCTURE", { C_(P_STRUCT_AB), C_(P_STRUCT_CD), C_(P_PRIORITY) } },
+                 { "SOLO", { C_(P_SOLO), C_(P_LEGATO), C_(P_SYNC_MASTER) } },
+                 { "PORTAMENTO", { C_(P_PORTA), C_(P_PORTA_MODE), C_(P_PORTA_TYPE), C_(P_PORTA_TIME) } },
+                 { "BENDER", { C_(P_BEND_DN), C_(P_BEND_UP) } },
+                 { "CONTROL", { C_(P_CSRC1), C_(P_CSRC2) } },
                  { "EQ", { C_(P_EQ_LOWF), C_(P_EQ_LOW), C_(P_EQ_HIGHF), C_(P_EQ_HIGH) } },
                  { "EQ MID", { C_(P_EQ_MIDF), C_(P_EQ_MIDQ), C_(P_EQ_MID) } },
                  { "MASTER", { C_(P_TUNE), C_(P_VOLUME) } } };
     case EFX:
-        return { { "EFX A", { C_(P_A_SEQ) } },
+        return { { "EFX", { C_(P_A_SEQ), C_(P_B_SEQ), C_(P_FX_BAL) } },
+                 { "FX CTRL 1", { C_(P_FXC1_SRC), C_(P_FXC1_DST), C_(P_FXC1_AMT) } },
+                 { "FX CTRL 2", { C_(P_FXC2_SRC), C_(P_FXC2_DST), C_(P_FXC2_AMT) } },
                  { "DISTORTION", { C_(P_DS_ON), C_(P_DS_TYPE), C_(P_DS_DRIVE), C_(P_DS_LEVEL) } },
                  { "PHASER", { C_(P_PH_ON), C_(P_PH_MANUAL), C_(P_PH_RATE), C_(P_PH_DEPTH) } },
                  { "PHASER 2", { C_(P_PH_RES), C_(P_PH_MIX) } },
                  { "SPECTRUM", { C_(P_SP_ON), C_(P_SP_WIDTH), C_(P_SP_B1), C_(P_SP_B2) } },
                  { "SPECTRUM 2", { C_(P_SP_B3), C_(P_SP_B4), C_(P_SP_B5), C_(P_SP_B6) } },
-                 { "SPECTRUM 3", { C_(P_SP_B7), C_(P_SP_B8) } },
                  { "ENHANCER", { C_(P_EH_ON), C_(P_EH_SENS), C_(P_EH_MIX) } },
                  { "CHORUS", { C_(P_CH_ON), C_(P_CH_RATE), C_(P_CH_DEPTH), C_(P_CH_DELAY) } },
                  { "CHORUS 2", { C_(P_CH_FB), C_(P_CH_LEVEL) } },
-                 { "DELAY", { C_(P_DL_ON), C_(P_DL_MID), C_(P_DL_LEFT), C_(P_DL_RIGHT) } },
-                 { "DELAY 2", { C_(P_DL_FB), C_(P_DL_LEVEL) } },
+                 { "DELAY", { C_(P_DL_ON), C_(P_DL_FB) } },
+                 { "DELAY TAPS", { C_(P_DL_CTAP), C_(P_DL_LTAP), C_(P_DL_RTAP) } },
+                 { "DELAY LEVELS", { C_(P_DL_CLVL), C_(P_DL_LLVL), C_(P_DL_RLVL) } },
                  { "REVERB", { C_(P_RV_ON), C_(P_RV_TYPE), C_(P_RV_PRE), C_(P_RV_ER) } },
                  { "REVERB 2", { C_(P_RV_TIME), C_(P_RV_HF), C_(P_RV_LEVEL) } } };
     default: return { { "", {} } };
@@ -838,7 +844,7 @@ void Panel::build()
         text(x + 20, y1 - 10, "WAVEFORM", 10.5f);
         text(x + 20, y1 + 140, "(LCD)", 9.0f, 1, C_DIM);
         x += 98;
-        const int wg[5] = { TP_COARSE, TP_FINE, TP_RANDOM, TP_P_LFO1, TP_P_LFO2 };
+        const int wg[5] = { TP_COARSE, TP_FINE, TP_RANDOM, TP_L1_PITCH, TP_L2_PITCH };
         const char *wgn[5] = { "COARSE", "FINE", "RANDOM", "LFO 1", "LFO 2" };
         for (int k = 0; k < 5; k++, x += step) slider(T(wg[k]), wgn[k], x, y1);
         section("WG", C_WG, x0, x - 20, 430);
@@ -846,8 +852,8 @@ void Panel::build()
     }
     {
         float x0 = x - 30;
-        const int pe[8] = { TP_PE_DEPTH, TP_PE_VELO, TP_PE_L0, TP_PE_T1, TP_PE_L1, TP_PE_T2, TP_PE_T3, TP_PE_L3 };
-        const char *pen[8] = { "DEPTH", "VELO", "L0", "T1", "L1", "T2", "T3", "L3" };
+        const int pe[8] = { TP_PE_DEPTH, TP_PE_L0, TP_PE_T1, TP_PE_L1, TP_PE_T2, TP_PE_LS, TP_PE_T3, TP_PE_L3 };
+        const char *pen[8] = { "DEPTH", "L0", "T1", "L1", "T2", "LS", "T3", "L3" };
         for (int k = 0; k < 8; k++, x += step) slider(T(pe[k]), pen[k], x, y1);
         section("PITCH ENV", C_WG, x0, x - 20, 430);
         x += 14;
@@ -866,7 +872,7 @@ void Panel::build()
         }
         text(x + 8, y1 - 10, "MODE", 10.5f);
         x += 74;
-        const int tv[6] = { TP_CUTOFF, TP_RES, TP_F_KF, TP_F_ENV, TP_F_VELO, TP_F_LFO };
+        const int tv[6] = { TP_CUTOFF, TP_RES, TP_F_KF, TP_F_ENV, TP_F_VELO, TP_L1_TVF };
         const char *tvn[6] = { "CUTOFF", "RESO", "KEY F", "ENV", "E-VELO", "LFO" };
         for (int k = 0; k < 6; k++, x += step) slider(T(tv[k]), tvn[k], x, y1);
         section("TVF", C_TVF, x0, x - 20, 430);
@@ -874,8 +880,8 @@ void Panel::build()
     }
     {
         float x0 = x - 30;
-        const int fe[8] = { TP_FE_T1, TP_FE_L1, TP_FE_T2, TP_FE_L2, TP_FE_T3, TP_FE_SUS, TP_FE_T4, TP_FE_L4 };
-        const char *fen[8] = { "T1", "L1", "T2", "L2", "T3", "SUS", "T4", "L4" };
+        const int fe[8] = { TP_FE_T1, TP_FE_L1, TP_FE_T2, TP_FE_L2, TP_FE_T3, TP_FE_LS, TP_FE_T4, TP_FE_L4 };
+        const char *fen[8] = { "T1", "L1", "T2", "L2", "T3", "LS", "T4", "L4" };
         for (int k = 0; k < 8; k++, x += step) slider(T(fe[k]), fen[k], x, y1);
         section("TVF ENV", C_TVF, x0, x - 20, 430);
     }
@@ -884,7 +890,7 @@ void Panel::build()
     x = 176;
     {
         float x0 = x - 30;
-        const int ta[4] = { TP_LEVEL, TP_VELO, TP_PAN, TP_A_LFO };
+        const int ta[4] = { TP_LEVEL, TP_VELO, TP_PAN, TP_L1_TVA };
         const char *tan[4] = { "LEVEL", "VELO", "PAN", "LFO" };
         for (int k = 0; k < 4; k++, x += step) slider(T(ta[k]), tan[k], x, y2);
         section("TVA", C_TVA, x0, x - 20, 766);
@@ -892,8 +898,8 @@ void Panel::build()
     }
     {
         float x0 = x - 30;
-        const int ae[7] = { TP_AE_T1, TP_AE_L1, TP_AE_T2, TP_AE_L2, TP_AE_T3, TP_AE_SUS, TP_AE_T4 };
-        const char *aen[7] = { "T1", "L1", "T2", "L2", "T3", "SUS", "T4" };
+        const int ae[7] = { TP_AE_T1, TP_AE_L1, TP_AE_T2, TP_AE_L2, TP_AE_T3, TP_AE_LS, TP_AE_T4 };
+        const char *aen[7] = { "T1", "L1", "T2", "L2", "T3", "LS", "T4" };
         for (int k = 0; k < 7; k++, x += step) slider(T(ae[k]), aen[k], x, y2);
         section("TVA ENV", C_TVA, x0, x - 20, 766);
         x += 14;
@@ -901,15 +907,15 @@ void Panel::build()
     for (int l = 0; l < 2; l++) {
         float x0 = x - 30;
         int base = l ? TP_L2_WAVE : TP_L1_WAVE;
-        const char *wn[5] = { "TRI", "SAW", "SQU", "S/H", "RND" };
-        for (int k = 0; k < 5; k++) {
-            float y = y2 + 22.0f + (float)k * 26.0f;
+        const char *wn[8] = { "TRI", "SIN", "SAW", "SQU", "TRP", "S&H", "RND", "CHS" };
+        for (int k = 0; k < 8; k++) {
+            float y = y2 + 18.0f + (float)k * 19.5f;
             ledC([this, base, k] { return (int)std::lround(proc.value(tp(base))) == k ? 1.0f : 0.0f; }, x - 8, y);
             text(x + 6, y, wn[k], 9.5f, 0);
         }
         auto *b = button(l ? "LFO 2 WAVE" : "LFO 1 WAVE", x + 6, y2 + 182, 52, 26, [this, base] {
             int p = tp(base);
-            proc.param(p)->beginChangeGesture(); proc.setValue(p, (float)(((int)std::lround(proc.value(p)) + 1) % 5)); proc.param(p)->endChangeGesture(); touched(p);
+            proc.param(p)->beginChangeGesture(); proc.setValue(p, (float)(((int)std::lround(proc.value(p)) + 1) % 8)); proc.param(p)->endChangeGesture(); touched(p);
         });
         b->cap = "WAVE";
         b->param = [this, base] { return tp(base); };
@@ -921,7 +927,7 @@ void Panel::build()
     }
     {
         float x0 = x - 30;
-        const int ef[5] = { P_DS_DRIVE, P_PH_MIX, P_CH_LEVEL, P_DL_LEVEL, P_RV_LEVEL };
+        const int ef[5] = { P_DS_DRIVE, P_PH_MIX, P_CH_LEVEL, P_DL_CLVL, P_RV_LEVEL };
         const int sw[5] = { P_DS_ON, P_PH_ON, P_CH_ON, P_DL_ON, P_RV_ON };
         const char *en[5] = { "DIST", "PHASER", "CHORUS", "DELAY", "REVERB" };
         for (int k = 0; k < 5; k++, x += step) {
