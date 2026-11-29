@@ -64,8 +64,10 @@ UiResources::~UiResources()
     Fonts::release(); jn_art::releaseCaches();
     delete rackImg; rackImg = nullptr; delete palImg; palImg = nullptr; coatScale = 0;
 }
-juce::Font Fonts::label(float h) const { return juce::Font(juce::FontOptions(semi).withHeight(h)).withExtraKerningFactor(0.04f); }
-juce::Font Fonts::heading(float h) const { return juce::Font(juce::FontOptions(semi).withHeight(h)).withExtraKerningFactor(0.14f); }
+/* the panel's print, bigger than the JD's own so it reads at the window's size (users found it too small) */
+constexpr float PRINT = 1.4f;
+juce::Font Fonts::label(float h) const { return juce::Font(juce::FontOptions(semi).withHeight(h * PRINT)).withExtraKerningFactor(0.04f); }
+juce::Font Fonts::heading(float h) const { return juce::Font(juce::FontOptions(semi).withHeight(h * PRINT)).withExtraKerningFactor(0.14f); }
 juce::Font Fonts::logo(float h) const { return juce::Font(juce::FontOptions(bold).withHeight(h)).withExtraKerningFactor(0.02f); }
 
 static juce::uint32 hashOf(const juce::String &s, int x, int y) { return (juce::uint32)(s.hashCode() ^ (x * 31 + y * 7919)) * 2654435761u; }
@@ -1050,10 +1052,10 @@ void Panel::paintFace(juce::Graphics &g)
         g.setColour(C_PRINT); g.fillPath(np, tr);
         g.setFont(F.heading(12.5f));
         g.setColour(C_PRINT.withAlpha(0.9f));
-        g.drawText("SUPER NEIN", 104, 84, 260, 16, juce::Justification::left);
-        g.setFont(F.heading(9.5f));
+        g.drawText("SUPER NEIN", 104, 82, 300, 20, juce::Justification::left);
+        g.setFont(F.heading(7.4f));
         g.setColour(C_DIM);
-        g.drawText("24 VOICE  4 TONE  LINEAR SYNTHESIZER MODULE", 104, 104, 290, 12, juce::Justification::left);
+        g.drawText("24 VOICE  4 TONE  LINEAR SYNTHESIZER MODULE", 104, 102, 400, 18, juce::Justification::left);
         /* a thin rule, as on the JD */
         g.setColour(C_PRINT.withAlpha(0.35f)); g.fillRect(104.0f, 124.0f, 250.0f, 1.0f);
     }
@@ -1085,8 +1087,8 @@ void Panel::paintFace(juce::Graphics &g)
         g.setColour(Colour(0xff030303)); g.fillRoundedRectangle(slot, 2.0f);
         g.setColour(Colour(0x18ffffff)); g.drawLine(slot.getX() + 4, slot.getBottom() + 2.5f, slot.getRight() - 4, slot.getBottom() + 2.5f, 0.6f);
         g.setFont(F.heading(9.0f)); g.setColour(C_DIM);
-        g.drawText("DATA CARD", (int)slot.getX(), (int)slot.getBottom() + 10, 120, 12, juce::Justification::left);
-        g.drawText("WAVE EXP", (int)slot.getRight() - 120, (int)slot.getBottom() + 10, 120, 12, juce::Justification::right);
+        g.drawText("DATA CARD", (int)slot.getX(), (int)slot.getBottom() + 8, 140, 18, juce::Justification::left);
+        g.drawText("WAVE EXP", (int)slot.getRight() - 140, (int)slot.getBottom() + 8, 140, 18, juce::Justification::right);
     }
     /* the dial's well */
     if (dialC) {
@@ -1148,8 +1150,8 @@ void Panel::paintFace(juce::Graphics &g)
         if (t.s.isEmpty()) continue;
         g.setFont(t.size >= 11.5f ? F.heading(t.size) : F.label(t.size));
         auto just = t.just == 1 ? juce::Justification::centred : t.just == 2 ? juce::Justification::centredRight : juce::Justification::centredLeft;
-        juce::Rectangle<float> r = t.just == 1 ? juce::Rectangle<float>(t.at.x - 80, t.at.y - 8, 160, 16)
-                                 : t.just == 2 ? juce::Rectangle<float>(t.at.x - 160, t.at.y - 8, 160, 16) : juce::Rectangle<float>(t.at.x, t.at.y - 8, 160, 16);
+        juce::Rectangle<float> r = t.just == 1 ? juce::Rectangle<float>(t.at.x - 80, t.at.y - 12, 160, 24)
+                                 : t.just == 2 ? juce::Rectangle<float>(t.at.x - 160, t.at.y - 12, 160, 24) : juce::Rectangle<float>(t.at.x, t.at.y - 12, 160, 24);
         juce::uint32 h = hashOf(t.s, (int)t.at.x, (int)t.at.y);
         auto hj = [h](int sh) { return ((float)((h >> sh) & 255) / 255.0f) * 2.0f - 1.0f; };
         juce::Graphics::ScopedSaveState ss(g);
@@ -1200,8 +1202,15 @@ JnEditor::JnEditor(JnProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p)
 {
     /* the size: the project's (or, in a new instance, the last one used); read before the limits, which resize the
        editor on their own and would otherwise overwrite it with their minimum */
-    const float s = juce::jlimit(0.4f, 1.5f, proc.uiScale.load());
+    float s = proc.uiScale.load();
+    if (s <= 0.0f) {   /* never set: as large as fits the screen (the print reads better than at a fixed small size) */
+        s = 0.62f;
+        if (auto *d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+            s = juce::jmin((float)d->userArea.getWidth() * 0.9f / jn_ui::Panel::W, (float)d->userArea.getHeight() * 0.85f / jn_ui::Panel::H);
+    }
+    s = juce::jlimit(0.4f, 1.5f, s);
     addAndMakeVisible(panel);
+    zoom.setSections(panel.zoomSections());   /* (the section zoom: a click on a section's name) */
     setResizable(true, true);
     getConstrainer()->setFixedAspectRatio((double)jn_ui::Panel::W / jn_ui::Panel::H);
     setResizeLimits(jn_ui::Panel::W * 2 / 5, jn_ui::Panel::H * 2 / 5, jn_ui::Panel::W * 3 / 2, jn_ui::Panel::H * 3 / 2);
@@ -1214,6 +1223,16 @@ JnEditor::~JnEditor() { JnProcessor::rememberScale(proc.uiScale.load()); }
 void JnEditor::resized()
 {
     float s = (float)getWidth() / (float)jn_ui::Panel::W;
-    panel.setTransform(juce::AffineTransform::scale(s));
+    zoom.resized();   /* (the panel's scale, or the zoomed section's) */
     if (ready) proc.uiScale.store(s);
+}
+
+/* the section zoom's sections: each palette section, from its coloured band down to the next row */
+std::vector<szoom::Section> jn_ui::Panel::zoomSections() const
+{
+    std::vector<szoom::Section> out;
+    for (auto &s : sections)
+        out.push_back({ juce::Rectangle<float>(s.r.getX() - 4, s.r.getY() - 4, s.r.getWidth() + 8, (s.r.getY() < 700 ? 760.0f : 1094.0f) - s.r.getY()),
+                        s.r });
+    return out;
 }

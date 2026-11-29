@@ -9,6 +9,7 @@
 #include "PluginProcessor.h"
 #include <thread>
 #include <atomic>
+#include "SectionZoom.h"
 
 juce::String jnValueText(int i, float v);
 
@@ -158,6 +159,7 @@ public:
     ~Panel() override;
     void paint(juce::Graphics &) override;
     void touched(int index);
+    std::vector<szoom::Section> zoomSections() const;   /* (the section zoom: the palette's sections) */
     JnProcessor &proc;
     int tone() const { return juce::jlimit(0, 3, (int)std::lround(proc.value(P_EDIT_TONE))); }
     int tp(int p) const { return TP(tone(), p); }
@@ -229,6 +231,7 @@ private:
     JnProcessor &proc;
     juce::SharedResourcePointer<jn_ui::UiResources> resources;
     jn_ui::Panel panel;
+    szoom::Driver zoom{*this, panel, (float)jn_ui::Panel::W, (float)jn_ui::Panel::H, juce::Colour(0xffff2f1f), juce::Colour(0xffe8e8e4)};   /* (the section zoom) */
     bool ready = false;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(JnEditor)
 };

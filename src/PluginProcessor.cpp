@@ -57,8 +57,9 @@ static juce::File settingsFile()
 float JnProcessor::lastScale()
 {
     if (auto xml = juce::XmlDocument::parse(settingsFile()))
-        return (float)juce::jlimit(0.4, 1.5, xml->getDoubleAttribute("uiScale", 0.62));
-    return 0.62f;
+        if (xml->hasAttribute("uiScale"))
+            return (float)juce::jlimit(0.4, 1.5, xml->getDoubleAttribute("uiScale"));
+    return -1.0f;   /* never set: the editor opens fitted to the screen */
 }
 void JnProcessor::rememberScale(float s)
 {
@@ -230,7 +231,7 @@ void JnProcessor::getStateInformation(juce::MemoryBlock &dest)
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     xml->setAttribute("program", program);
-    xml->setAttribute("uiScale", (double)uiScale.load());
+    if (uiScale.load() > 0.0f) xml->setAttribute("uiScale", (double)uiScale.load());
     copyXmlToBinary(*xml, dest);
 }
 
@@ -239,7 +240,7 @@ void JnProcessor::setStateInformation(const void *data, int size)
     std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, size));
     if (!xml || !xml->hasTagName(apvts.state.getType())) return;
     program = juce::jlimit(0, getNumPrograms() - 1, xml->getIntAttribute("program", 0));
-    uiScale.store((float)juce::jlimit(0.4, 1.5, xml->getDoubleAttribute("uiScale", (double)lastScale())));
+    uiScale.store(xml->hasAttribute("uiScale") ? (float)juce::jlimit(0.4, 1.5, xml->getDoubleAttribute("uiScale")) : lastScale());
     apvts.replaceState(juce::ValueTree::fromXml(*xml));
 }
 

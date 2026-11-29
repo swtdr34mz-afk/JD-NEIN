@@ -4,6 +4,11 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>", each point on one line (the notes go into the Discord post as they are). After the merge into main the release is made by itself (auto-release.yml), the
 downloads are built into it, and the website and the Discord post follow.
 
+## 0.2.1
+- Larger print on the whole panel, easier to read (users found it too small).
+- The window opens as large as fits the screen the first time; after that it keeps the size you left it at.
+- Section zoom: click a section's name (WG, TVF, LFO 1 ...) to show it as large as the window allows; the X, ESC or a click beside it goes back.
+
 ## 0.2.0
 - The sound rebuilt to the JD-990's owner's manual, to sound like the real one did in the nineties.
 - 89 waves instead of 33, every one made from a recipe instead of a sample: choirs and string sections whose voices each breathe and drift on their own, violin and cello with the bow's scrape, brass with its blat, winds with breath under the tone, piano, tine and FM pianos, harpsichord, pipe organ, mallets, bells, steel drum, kalimba, gamelan and struck glass with their own decaying partials, pizzicato, harp, guitars and koto as real plucked strings, drifting analogue oscillators, noises and attacks.
