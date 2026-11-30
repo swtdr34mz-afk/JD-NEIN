@@ -160,6 +160,7 @@ public:
     void paint(juce::Graphics &) override;
     void touched(int index);
     std::vector<szoom::Section> zoomSections() const;   /* (the section zoom: the palette's sections) */
+    std::function<void()> onPalette;         /* the PALETTE button: the editor shows or hides the palette */
     JnProcessor &proc;
     int tone() const { return juce::jlimit(0, 3, (int)std::lround(proc.value(P_EDIT_TONE))); }
     int tp(int p) const { return TP(tone(), p); }
@@ -227,6 +228,7 @@ public:
     void resized() override;
     void paint(juce::Graphics &g) override { g.fillAll(juce::Colour(0xff0a0a0b)); }
     jn_ui::Panel &getPanel() { return panel; }
+    void showPalette(bool shown);             /* the whole panel, or only the rack (the window as tall as the rack) */
 private:
     JnProcessor &proc;
     juce::SharedResourcePointer<jn_ui::UiResources> resources;

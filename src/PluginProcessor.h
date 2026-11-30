@@ -56,6 +56,9 @@ public:
     std::atomic<int> panicRequest{0};
     std::atomic<float> uiScale{0.62f};        /* the window's size (the panel's scale), saved with the project */
     static float lastScale();
+    std::atomic<bool> paletteShown{true};      /* the palette under the rack shown (false: only the rack), saved with the project */
+    static bool lastPalette();
+    static void rememberPalette(bool shown);
     static void rememberScale(float s);
     juce::MidiKeyboardState keyboardState;
 

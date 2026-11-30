@@ -757,6 +757,12 @@ void Panel::build()
     /* =============================================================== the rack unit =========== */
     /* the left: POWER (always on: it is a plugin), PHONES, VOLUME */
     knob(G(P_VOLUME), "VOLUME", 300, 300, 58);
+    /* PALETTE: the editor under the rack shown or hidden (only the rack: a small window); its LED lit while shown */
+    {
+        auto *b = button("PALETTE", 196, 364, 84, 24, [this] { if (onPalette) onPalette(); });
+        b->cap = "PALETTE";
+        withLed(b, [this] { return proc.paletteShown.load() ? 1.0f : 0.0f; });
+    }
     text(300, 254, "VOLUME", 11.0f);
     text(196, 254, "PHONES", 11.0f);
     text(112, 226, "POWER", 11.0f);
@@ -1209,16 +1215,31 @@ JnEditor::JnEditor(JnProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p)
             s = juce::jmin((float)d->userArea.getWidth() * 0.9f / jn_ui::Panel::W, (float)d->userArea.getHeight() * 0.85f / jn_ui::Panel::H);
     }
     s = juce::jlimit(0.4f, 1.5f, s);
+    proc.uiScale.store(s);
     addAndMakeVisible(panel);
-    zoom.setSections(panel.zoomSections());   /* (the section zoom: a click on a section's name) */
     setResizable(true, true);
-    getConstrainer()->setFixedAspectRatio((double)jn_ui::Panel::W / jn_ui::Panel::H);
-    setResizeLimits(jn_ui::Panel::W * 2 / 5, jn_ui::Panel::H * 2 / 5, jn_ui::Panel::W * 3 / 2, jn_ui::Panel::H * 3 / 2);
-    ready = true;
-    setSize((int)std::lround(jn_ui::Panel::W * s), (int)std::lround(jn_ui::Panel::H * s));
+    panel.onPalette = [this] { showPalette(! proc.paletteShown.load()); };
+    showPalette(proc.paletteShown.load());
 }
 
-JnEditor::~JnEditor() { JnProcessor::rememberScale(proc.uiScale.load()); }
+void JnEditor::showPalette(bool shown)
+{
+    using jn_ui::Panel;
+    proc.paletteShown.store(shown);
+    const float s = juce::jlimit(0.4f, 1.5f, proc.uiScale.load());
+    const int h = shown ? Panel::H : Panel::RACK_H;
+    ready = false;
+    zoom.setPanelSize((float)Panel::W, (float)h);                       /* (a zoom ends) */
+    zoom.setSections(shown ? panel.zoomSections() : std::vector<szoom::Section>());
+    getConstrainer()->setFixedAspectRatio((double)Panel::W / h);
+    setResizeLimits(Panel::W * 2 / 5, h * 2 / 5, Panel::W * 3 / 2, h * 3 / 2);
+    ready = true;
+    setSize((int)std::lround(Panel::W * s), (int)std::lround(h * s));
+    resized();
+    JnProcessor::rememberPalette(shown);
+}
+
+JnEditor::~JnEditor() { panel.onPalette = nullptr; JnProcessor::rememberScale(proc.uiScale.load()); }
 
 void JnEditor::resized()
 {

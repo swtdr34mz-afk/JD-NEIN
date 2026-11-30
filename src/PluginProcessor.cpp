@@ -47,6 +47,7 @@ JnProcessor::JnProcessor()
     for (int t = 0; t < JN_NTONE; t++) toneMeter[t].store(0);
     engine = jn_new(44100.0f);
     uiScale.store(lastScale());
+    paletteShown.store(lastPalette());
     loadUserPresets();
 }
 
@@ -60,6 +61,20 @@ float JnProcessor::lastScale()
         if (xml->hasAttribute("uiScale"))
             return (float)juce::jlimit(0.4, 1.5, xml->getDoubleAttribute("uiScale"));
     return -1.0f;   /* never set: the editor opens fitted to the screen */
+}
+bool JnProcessor::lastPalette()
+{
+    if (auto xml = juce::XmlDocument::parse(settingsFile()))
+        return xml->getBoolAttribute("palette", true);
+    return true;
+}
+void JnProcessor::rememberPalette(bool shown)
+{
+    juce::XmlElement xml("JDNEINSETTINGS");
+    if (auto old = juce::XmlDocument::parse(settingsFile())) xml = *old;
+    xml.setAttribute("palette", shown);
+    settingsFile().getParentDirectory().createDirectory();
+    xml.writeTo(settingsFile());
 }
 void JnProcessor::rememberScale(float s)
 {
@@ -232,6 +247,7 @@ void JnProcessor::getStateInformation(juce::MemoryBlock &dest)
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     xml->setAttribute("program", program);
     if (uiScale.load() > 0.0f) xml->setAttribute("uiScale", (double)uiScale.load());
+    xml->setAttribute("palette", paletteShown.load());
     copyXmlToBinary(*xml, dest);
 }
 
@@ -241,6 +257,7 @@ void JnProcessor::setStateInformation(const void *data, int size)
     if (!xml || !xml->hasTagName(apvts.state.getType())) return;
     program = juce::jlimit(0, getNumPrograms() - 1, xml->getIntAttribute("program", 0));
     uiScale.store(xml->hasAttribute("uiScale") ? (float)juce::jlimit(0.4, 1.5, xml->getDoubleAttribute("uiScale")) : lastScale());
+    paletteShown.store(xml->getBoolAttribute("palette", lastPalette()));
     apvts.replaceState(juce::ValueTree::fromXml(*xml));
 }
 
