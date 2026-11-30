@@ -5,7 +5,7 @@ The newest first. To release a new version: raise the number in VERSION and put 
 downloads are built into it, and the website and the Discord post follow.
 
 ## 0.3.0
-New: PHONE REMOTE. Click PHONE at the bottom of the PALETTE column, switch it on and scan the QR code with your phone (same Wi-Fi). The phone gets the four tones' filter, level and envelope, the effects, portamento, solo, ALL OFF and the patches - nothing to install. Windows may ask once about network access: allow it for private networks.
+New: PHONE REMOTE. Click PHONE on the rack (beside PALETTE), switch it on and scan the QR code with your phone (same Wi-Fi). The phone gets the four tones' filter, level and envelope, the effects, portamento, solo, ALL OFF and the patches - nothing to install. Windows may ask once about network access: allow it for private networks.
 
 ## 0.2.3
 - New: PALETTE button on the rack (under PHONES). It hides the editor below the rack, so the window is just the rack, small enough to sit next to your DAW. Press it again to bring the editor back. JD-NEIN remembers the choice. (Request from Doug, thanks!)

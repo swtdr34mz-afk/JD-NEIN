@@ -763,6 +763,14 @@ void Panel::build()
         b->cap = "PALETTE";
         withLed(b, [this] { return proc.paletteShown.load() ? 1.0f : 0.0f; });
     }
+    /* PHONE: the phone remote's QR code, beside PALETTE on the rack (so it is there with the palette hidden too);
+     * its LED lit while the remote is on */
+    {
+        auto *b = button("PHONE", 300, 364, 84, 24, {});
+        b->cap = "PHONE";
+        b->onPress = [this, b] { proc.remote.showPanel(*b); };
+        withLed(b, [this] { return proc.remote.isEnabled() ? 1.0f : 0.0f; });
+    }
     text(300, 254, "VOLUME", 11.0f);
     text(196, 254, "PHONES", 11.0f);
     text(112, 226, "POWER", 11.0f);
@@ -842,13 +850,6 @@ void Panel::build()
         float y = 890.0f + (float)t * 40.0f;
         ledC([this, t] { return juce::jlimit(0.0f, 1.0f, proc.toneMeter[t].load() * 3.0f); }, 64, y);
         text(92, y, juce::String::charToString((juce::juce_wchar)('A' + t)), 10.5f);
-    }
-    /* PHONE: the phone remote's QR code (its LED lit while the remote is on) */
-    {
-        auto *b = button("PHONE", 80, 1070, 70, 28, {});
-        b->cap = "PHONE";
-        b->onPress = [this, b] { proc.remote.showPanel(*b); };
-        withLed(b, [this] { return proc.remote.isEnabled() ? 1.0f : 0.0f; });
     }
 
     /* row 1: WG | PITCH ENV | TVF | TVF ENV */
