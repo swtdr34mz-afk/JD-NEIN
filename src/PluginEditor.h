@@ -6,6 +6,7 @@
  * effects. The palette's sliders move the tone TONE SELECT chose; the LCD shows and edits all the rest, as the
  * JD's own. Drawn at 2000 x 1100, scaled to the window. */
 #pragma once
+#include "TipsText.h"
 #include "PluginProcessor.h"
 #include <thread>
 #include <atomic>
@@ -245,5 +246,8 @@ private:
     jn_ui::Panel panel;
     szoom::Driver zoom{*this, panel, (float)jn_ui::Panel::W, (float)jn_ui::Panel::H, juce::Colour(0xffff2f1f), juce::Colour(0xffe8e8e4)};   /* (the section zoom) */
     bool ready = false;
+    /* tooltips (the control under the mouse: its name and the manual's line) and the ? button (SwtdHelp.h) */
+    swtd::Tips tips { this, "jd-nein", kTips };
+    swtd::HelpButton help { "jd-nein" };
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(JnEditor)
 };

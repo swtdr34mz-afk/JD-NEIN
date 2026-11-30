@@ -4,6 +4,9 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>", each point on one line (the notes go into the Discord post as they are). After the merge into main the release is made by itself (auto-release.yml), the
 downloads are built into it, and the website and the Discord post follow.
 
+## 0.5.0
+New: TOOLTIPS. Hold the mouse over any knob, fader or button: its name and one line on what it does (the same words as in the new manual). New: the ? button: it opens the manual, and switches the tooltips off and on again (for all swtdr34mz plugins at once).
+
 ## 0.4.1
 - The LCD is sharp now at every window size: its dots are drawn at exactly your screen's pixels, so the print no longer looks blurry, above all on a 1080p screen.
 - The LCD can be clicked: in PLAY a click on a tone picks it for editing, a second click switches it on or off; a click on DS, PH, SP, EH, CH, DL or RV switches that effect, on AB or CD the structure steps on (Shift: back), on OCT the octave; the patch's name still opens the patch list. In EDIT, COMMON and EFX a click on the title line turns the pages (left half back, right half on). Right-click any of them for MIDI learn.

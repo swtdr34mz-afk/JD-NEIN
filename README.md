@@ -56,6 +56,7 @@ Oben das Rack wie am JD-990, unten die Palette mit den Schiebereglern:
   Parameter (MIDI Learn, Automation …) – auch auf den Tasten und den Zeilen im Display. **CC 74** verschiebt den
   Cutoff aller Tones um die Reglerstellung herum, ohne sie festzuhalten. Mod-Rad, Aftertouch, Expression (CC 11) und
   Velocity über die Control-Slots, Sustain (CC 64).
+- **Tooltips:** mit der Maus über einem Regler stehen bleiben: sein Name und eine Zeile, was er tut. Das **?** öffnet das Handbuch und schaltet die Tooltips aus und wieder an (für alle swtdr34mz-Plugins).
 
 ## Phone remote
 
