@@ -126,10 +126,11 @@ enum { RV_ROOM1, RV_ROOM2, RV_HALL1, RV_HALL2, RV_HALL3, RV_HALL4, RV_GATE, RV_R
 enum { FXD_BAL, FXD_DSDRV, FXD_PHMAN, FXD_PHRAT, FXD_PHDPT, FXD_PHRES, FXD_PHMIX, FXD_ENMIX, FXD_CHRAT, FXD_CHFDB,
        FXD_CHLVL, FXD_DLFDB, FXD_DLLVL, FXD_RVTIM, FXD_RVLVL, NFXD };
 #define JN_NASEQ 24                           /* group A's orders (all of them) */
+extern const uint8_t JN_ASEQ[JN_NASEQ][4];
 #define JN_NBSEQ 6
 #define JN_NPKF 17                            /* the pitch key follow steps, as the JD's */
 extern const float JN_PKF[JN_NPKF];
-#define JN_NEQMID 15
+#define JN_NEQMID 17
 extern const float JN_EQMID[JN_NEQMID];
 
 /* --------------------------------------------------------------------------------- the waves --- */

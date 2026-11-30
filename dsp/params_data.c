@@ -6,7 +6,7 @@
 #include "jdn.h"
 
 const float JN_PKF[JN_NPKF] = { -100, -50, -20, -10, -5, 0, 5, 10, 20, 50, 98, 99, 100, 101, 102, 150, 200 };
-const float JN_EQMID[JN_NEQMID] = { 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000 };
+const float JN_EQMID[JN_NEQMID] = { 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000 };
 
 static const char *const C_PKF[] = { "-100", "-50", "-20", "-10", "-5", "0", "+5", "+10", "+20", "+50", "+98", "+99",
                                      "+100", "+101", "+102", "+150", "+200" };
@@ -36,17 +36,40 @@ static const char *const C_ST[] = { "TYPE 1", "TYPE 2", "TYPE 3", "TYPE 4", "TYP
 static const char *const C_OCT[] = { "-1", "0", "+1" };
 static const char *const C_EQLF[] = { "200 Hz", "400 Hz" };
 static const char *const C_EQMF[] = { "200 Hz", "250 Hz", "315 Hz", "400 Hz", "500 Hz", "630 Hz", "800 Hz", "1 kHz",
-                                      "1.25 kHz", "1.6 kHz", "2 kHz", "2.5 kHz", "3.15 kHz", "4 kHz", "5 kHz" };
+                                      "1.25 kHz", "1.6 kHz", "2 kHz", "2.5 kHz", "3.15 kHz", "4 kHz", "5 kHz", "6.3 kHz", "8 kHz" };
 static const char *const C_EQQ[] = { "0.5", "1.0", "2.0", "4.0", "9.0" };
 static const char *const C_EQHF[] = { "4 kHz", "8 kHz" };
 static const char *const C_FXD[] = { "FX-BAL", "DS-DRV", "PH-MAN", "PH-RAT", "PH-DPT", "PH-RES", "PH-MIX", "EN-MIX",
                                      "CH-RAT", "CH-FDB", "CH-LVL", "DL-FDB", "DL-LVL", "RV-TIM", "RV-LVL" };
 /* group A's orders: all 24 (DS PH SP EH) */
-static const char *const C_ASEQ[] = {
-    "DS-PH-SP-EH", "DS-PH-EH-SP", "DS-SP-PH-EH", "DS-SP-EH-PH", "DS-EH-PH-SP", "DS-EH-SP-PH",
-    "PH-DS-SP-EH", "PH-DS-EH-SP", "PH-SP-DS-EH", "PH-SP-EH-DS", "PH-EH-DS-SP", "PH-EH-SP-DS",
-    "SP-DS-PH-EH", "SP-DS-EH-PH", "SP-PH-DS-EH", "SP-PH-EH-DS", "SP-EH-DS-PH", "SP-EH-PH-DS",
-    "EH-DS-PH-SP", "EH-DS-SP-PH", "EH-PH-DS-SP", "EH-PH-SP-DS", "EH-SP-DS-PH", "EH-SP-PH-DS" };
+static const char *const C_ASEQ[] = { "DS-PH-SP-EH", "DS-PH-EH-SP", "DS-SP-EH-PH", "DS-SP-PH-EH", "DS-EH-SP-PH", "DS-EH-PH-SP", "PH-DS-SP-EH", "PH-DS-EH-SP", "PH-SP-EH-DS", "PH-SP-DS-EH", "PH-EH-DS-SP", "PH-EH-SP-DS", "SP-PH-DS-EH", "SP-PH-EH-DS", "SP-DS-EH-PH", "SP-DS-PH-EH", "SP-EH-PH-DS", "SP-EH-DS-PH", "EH-PH-SP-DS", "EH-PH-DS-SP", "EH-SP-DS-PH", "EH-SP-PH-DS", "EH-DS-PH-SP", "EH-DS-SP-PH" };
+/* group A's orders (DS 0, PH 1, SP 2, EH 3), in the JD-990's own order (its MIDI implementation) */
+const uint8_t JN_ASEQ[JN_NASEQ][4] = {
+    { 0, 1, 2, 3 },
+    { 0, 1, 3, 2 },
+    { 0, 2, 3, 1 },
+    { 0, 2, 1, 3 },
+    { 0, 3, 2, 1 },
+    { 0, 3, 1, 2 },
+    { 1, 0, 2, 3 },
+    { 1, 0, 3, 2 },
+    { 1, 2, 3, 0 },
+    { 1, 2, 0, 3 },
+    { 1, 3, 0, 2 },
+    { 1, 3, 2, 0 },
+    { 2, 1, 0, 3 },
+    { 2, 1, 3, 0 },
+    { 2, 0, 3, 1 },
+    { 2, 0, 1, 3 },
+    { 2, 3, 1, 0 },
+    { 2, 3, 0, 1 },
+    { 3, 1, 2, 0 },
+    { 3, 1, 0, 2 },
+    { 3, 2, 0, 1 },
+    { 3, 2, 1, 0 },
+    { 3, 0, 1, 2 },
+    { 3, 0, 2, 1 }
+};
 static const char *const C_BSEQ[] = { "CH-DL-RV", "CH-RV-DL", "DL-CH-RV", "DL-RV-CH", "RV-CH-DL", "RV-DL-CH" };
 static const char *const C_DS[] = { "MELLOW DRIVE", "OVERDRIVE", "CRY DRIVE", "MELLOW DIST", "LIGHT DIST", "FAT DIST", "FUZZ DIST" };
 static const char *const C_SPW[] = { "1", "2", "3", "4", "5" };

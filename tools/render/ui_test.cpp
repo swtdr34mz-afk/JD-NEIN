@@ -56,6 +56,52 @@ int main()
         p.valueStep(1, 0);
         check(proc.value(P_DS_ON) != ds || ds > 0.5f, "EFX: DISTORTION SW switched");
     }
+    {
+        /* the LCD in PLAY: its elements can be clicked (a tone picks it / switches it, an effect switches, the patch's
+           line opens the patch list) */
+        JnProcessor proc;
+        JnEditor ed(proc);
+        auto &p = ed.getPanel();
+        jn_ui::Lcd *lcd = nullptr;
+        for (auto *c : p.getChildren()) if (auto *l = dynamic_cast<jn_ui::Lcd *>(c)) lcd = l;
+        check(lcd != nullptr, "the LCD found");
+        if (lcd != nullptr) {
+            auto click = [lcd](int dx, int dy) {
+                auto in = lcd->getLocalBounds().toFloat().reduced(10.0f, 8.0f);
+                juce::Point<float> at(in.getX() + ((float)dx + 0.5f) * in.getWidth() / jn_ui::Lcd::DW,
+                                      in.getY() + ((float)dy + 0.5f) * in.getHeight() / jn_ui::Lcd::DH);
+                auto now = juce::Time::getCurrentTime();
+                juce::MouseEvent e(juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys(), 0, 0, 0, 0, 0,
+                                   lcd, lcd, now, at, now, 1, false);
+                lcd->mouseDown(e); lcd->mouseUp(e);
+            };
+            proc.setValue(P_EDIT_TONE, 0);
+            float bOn = proc.value(TP(1, TP_ON));
+            click(70, 38);
+            check(p.tone() == 1, "LCD: a click on tone B picks it");
+            check(std::abs(proc.value(TP(1, TP_ON)) - bOn) < 0.01f, "LCD: ... without switching it");
+            click(70, 38);
+            check(std::abs(proc.value(TP(1, TP_ON)) - bOn) > 0.5f, "LCD: a second click switches tone B");
+            float ds = proc.value(P_DS_ON);
+            click(5, 59);
+            check(std::abs(proc.value(P_DS_ON) - ds) > 0.5f, "LCD: a click on DS switches the distortion");
+            float rv = proc.value(P_RV_ON);
+            click(6 * 18 + 5, 59);
+            check(std::abs(proc.value(P_RV_ON) - rv) > 0.5f, "LCD: a click on RV switches the reverb");
+            float ab = proc.value(P_STRUCT_AB);
+            click(20, 50);
+            check(std::abs(proc.value(P_STRUCT_AB) - ab) > 0.5f, "LCD: a click on AB steps the structure");
+            float oct = proc.value(P_OCTAVE);
+            click(jn_ui::Lcd::DW - 10, 59);
+            check(std::abs(proc.value(P_OCTAVE) - oct) > 0.5f, "LCD: a click on OCT steps the octave");
+            p.setMode(jn_ui::Panel::EDIT);
+            p.page[jn_ui::Panel::EDIT] = 3;
+            click(200, 3);
+            check(p.page[jn_ui::Panel::EDIT] == 4, "LCD (EDIT): a click on the title's right half - the next page");
+            click(20, 3);
+            check(p.page[jn_ui::Panel::EDIT] == 3, "LCD (EDIT): its left half - the page before");
+        }
+    }
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);
     return fails ? 1 : 0;
 }

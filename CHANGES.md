@@ -4,9 +4,18 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>", each point on one line (the notes go into the Discord post as they are). After the merge into main the release is made by itself (auto-release.yml), the
 downloads are built into it, and the website and the Discord post follow.
 
-## 0.3.1
+## 0.4.2
 <!-- no-announce -->
 Fix: the phone remote connects at once - a phone browser's spare connections no longer hold it up, so no more scanning the QR code twice. The PHONE panel now says that Windows and the phone each ask once about network access.
+
+## 0.4.1
+- The LCD is sharp now at every window size: its dots are drawn at exactly your screen's pixels, so the print no longer looks blurry, above all on a 1080p screen.
+- The LCD can be clicked: in PLAY a click on a tone picks it for editing, a second click switches it on or off; a click on DS, PH, SP, EH, CH, DL or RV switches that effect, on AB or CD the structure steps on (Shift: back), on OCT the octave; the patch's name still opens the patch list. In EDIT, COMMON and EFX a click on the title line turns the pages (left half back, right half on). Right-click any of them for MIDI learn.
+- Larger print on the whole panel; long labels get a little narrower instead of running into each other.
+
+## 0.4.0
+New: import your JD-990 patches. Click the DATA CARD slot on the rack (or drop a .syx file on the panel) and pick a SysEx dump of your JD-990 - every patch in it (internal, card, the temporary patch and the performance parts) comes in as your own patch, the first one ready to play. They sit behind the factory patches, also in your DAW's program list, and are saved in Documents/JD-NEIN/Patches. Everything carries over 1:1 - tones, structures, envelopes, LFOs, control matrix, key and velocity ranges, EQ, effects; the JD's waves become JD-NEIN's closest ones, so a patch sounds close to the original, not identical. (Request from MywpmusicOP, thanks!)
+- GROUP A SEQUENCE now lists its 24 orders the way the JD-990 does (a patch you saved with an unusual order may come back in a different one), and the EQ's mid frequency goes up to 6.3 and 8 kHz like the JD's.
 
 ## 0.3.0
 New: PHONE REMOTE. Click PHONE on the rack (beside PALETTE), switch it on and scan the QR code with your phone (same Wi-Fi). The phone gets the four tones' filter, level and envelope, the effects, portamento, solo, ALL OFF and the patches - nothing to install. Windows may ask once about network access: allow it for private networks.

@@ -6,6 +6,7 @@
  *   cc -O2 -o demo demo.c ../dsp/[a-z]*.c -lm && ./demo                                                                */
 #include "../dsp/jdn.h"
 #include "../dsp/presets.h"
+#include "../dsp/syx.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -281,6 +282,70 @@ int main(int argc, char **argv)
             check(!s.nan && s.peak < 2.0f, what);
             jn_free(u);
         }
+    }
+    printf("JD-990 SysEx import\n");
+    {
+        /* a patch built by hand, sent as the JD would: DT1 messages of 128 bytes to I-12 (06 01 00 00), the addresses
+           counting in 7 bits */
+        static uint8_t pt[486];
+        memset(pt, 0, sizeof pt);
+        memcpy(pt, "Test Patch      ", 16);
+        pt[0x10] = 80; pt[0x11] = 50; pt[0x18] = 0x05;            /* LEVEL 80, PAN C, tones A and C on */
+        pt[0x28] = 2; pt[0x45] = 6; pt[0x46] = 1;                 /* STRUCTURE A&B TYPE 3; group A PH-DS-SP-EN, its first on */
+        pt[0x5B] = 0; pt[0x5C] = 0; pt[0x5D] = 0; pt[0x5E] = 1;   /* group B: CH-DL-RV, the reverb on */
+        pt[0x6F] = 5; pt[0x73] = 49; pt[0x74] = 40;               /* HALL 4, 5 s */
+        pt[0x75] = 1;
+        for (int k = 0; k < 4; k++) { pt[0x2E + k] = 127; pt[0x36 + k] = 64; }   /* (all keys, all velocities) */
+        for (int k = 0; k < 4; k++) {
+            uint8_t *t = pt + 0x76 + k * 0x5C;
+            t[0x01] = 1; t[0x02] = 13;                            /* (wave 142: strings) */
+            t[0x08] = 48; t[0x09] = 50; t[0x0B] = 12; t[0x0C] = 12;
+            t[0x18] = 2; t[0x19] = 70; t[0x1A] = 30;              /* LPF, cutoff 70, resonance 30 */
+            t[0x28] = 90; t[0x2C] = k == 0 ? 20 : 102;            /* A at L30, C ALT-L */
+            t[0x31] = 10; t[0x32] = 100; t[0x36] = 80; t[0x37] = 40;
+            t[0x2B] = 10; t[0x2E] = 50; t[0x1C] = 50; t[0x1D] = 50;  /* (the neutral middles: bias, velocity, TVF env depth) */
+            t[0x40] = t[0x41] = t[0x42] = t[0x49] = t[0x4A] = t[0x4B] = 50;
+            for (int d = 0; d < 8; d++) t[0x4D + 2 * d] = 50;
+        }
+        static uint8_t syx[8192];
+        size_t n = 0;
+        for (int off = 0; off < 486; off += 128) {
+            int len = 486 - off < 128 ? 486 - off : 128;
+            unsigned a = (unsigned)(((6 * 128 + 1) * 128) * 128 + off);
+            uint8_t ad[4] = { (uint8_t)((a >> 21) & 127), (uint8_t)((a >> 14) & 127), (uint8_t)((a >> 7) & 127), (uint8_t)(a & 127) };
+            uint8_t *m = syx + n;
+            m[0] = 0xF0; m[1] = 0x41; m[2] = 0x10; m[3] = 0x57; m[4] = 0x12;
+            memcpy(m + 5, ad, 4);
+            unsigned sum = ad[0] + ad[1] + ad[2] + ad[3];
+            for (int k = 0; k < len; k++) { m[9 + k] = pt[off + k]; sum += pt[off + k]; }
+            m[9 + len] = (uint8_t)((128 - (sum & 127)) & 127);
+            m[10 + len] = 0xF7;
+            n += (size_t)(11 + len);
+        }
+        static jn_syx_patch_t got[8];
+        int c = jn_syx_read(syx, n, got, 8);
+        check(c == 1, "one patch found");
+        if (c == 1) {
+            jn_syx_patch_t *g = &got[0];
+            snprintf(what, sizeof what, "its name and place: \"%s\" at %s", g->name, g->where);
+            check(!strcmp(g->name, "Test Patch") && !strcmp(g->where, "I-12"), what);
+            check(g->v[TP(0, TP_ON)] > 0.5f && g->v[TP(1, TP_ON)] < 0.5f && g->v[TP(2, TP_ON)] > 0.5f, "the tones' switches");
+            check((int)g->v[P_STRUCT_AB] == ST_TYPE3, "STRUCTURE A&B: TYPE 3");
+            check((int)g->v[TP(0, TP_F_MODE)] == FM_LPF && fabsf(g->v[TP(0, TP_CUTOFF)] - 0.7f) < 1e-4f, "the TVF: LPF at 70");
+            check((int)g->v[TP(2, TP_PAN_MODE)] == PM_ALTL && fabsf(g->v[TP(0, TP_PAN)] - 0.2f) < 1e-4f, "the pans: L30, ALT-L");
+            check(!strcmp(JN_WAVES[(int)g->v[TP(0, TP_WAVE)]].name, "Strings"), "the wave: strings");
+            check(g->v[P_PH_ON] > 0.5f && g->v[P_DS_ON] < 0.5f && g->v[P_RV_ON] > 0.5f && g->v[P_CH_ON] < 0.5f,
+                  "the effects' switches follow their places in the chain");
+            jn_t *u = jn_new(SR);
+            for (int i = 0; i < JN_NPARAM; i++) jn_param(u, i, g->v[i]);
+            jn_note_on(u, 60, 0.8f);
+            stats_t s = render(u, l, r, SR / 2);
+            snprintf(what, sizeof what, "it plays (peak %.3f)", s.peak);
+            check(!s.nan && s.peak > 0.02f && s.peak < 1.6f, what);
+            jn_free(u);
+        }
+        syx[20] ^= 1;                                             /* a broken checksum: that message is passed over */
+        check(jn_syx_read(syx, n, got, 8) == 0, "a broken message: the patch is not taken half");
     }
     printf("CC 74\n");
     {

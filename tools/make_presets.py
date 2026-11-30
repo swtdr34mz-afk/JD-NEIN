@@ -59,16 +59,8 @@ FXD = {"FX-BAL": 0, "DS-DRV": 1, "PH-MAN": 2, "PH-RAT": 3, "PH-DPT": 4, "PH-RES"
        "CH-RAT": 8, "CH-FDB": 9, "CH-LVL": 10, "DL-FDB": 11, "DL-LVL": 12, "RV-TIM": 13, "RV-LVL": 14}
 EQMID = [200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000]
 EQQ = [0.5, 1, 2, 4, 9]
-def ASEQ_INDEX(s):
-    order = []
-    for a in range(4):
-        for b in range(4):
-            if b == a: continue
-            for c in range(4):
-                if c in (a, b): continue
-                order.append((a, b, c, 6 - a - b - c))
-    m = {"DS": 0, "PH": 1, "SP": 2, "EH": 3}
-    return order.index(tuple(m[x] for x in s.split("-")))
+ASEQ = """DS-PH-SP-EH DS-PH-EH-SP DS-SP-EH-PH DS-SP-PH-EH DS-EH-SP-PH DS-EH-PH-SP PH-DS-SP-EH PH-DS-EH-SP PH-SP-EH-DS PH-SP-DS-EH PH-EH-DS-SP PH-EH-SP-DS SP-PH-DS-EH SP-PH-EH-DS SP-DS-EH-PH SP-DS-PH-EH SP-EH-PH-DS SP-EH-DS-PH EH-PH-SP-DS EH-PH-DS-SP EH-SP-DS-PH EH-SP-PH-DS EH-DS-PH-SP EH-DS-SP-PH""".split()          # (the JD-990's own order)
+def ASEQ_INDEX(s): return ASEQ.index(s)
 BSEQ = ["CH-DL-RV", "CH-RV-DL", "DL-CH-RV", "DL-RV-CH", "RV-CH-DL", "RV-DL-CH"]
 def nearest(lst, x): return min(range(len(lst)), key=lambda i: abs(lst[i] - x))
 

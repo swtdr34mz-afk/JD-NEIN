@@ -130,13 +130,14 @@ public:
     void mouseDrag(const juce::MouseEvent &) override;
     void mouseUp(const juce::MouseEvent &) override;
     void mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &) override;
+    void mouseMove(const juce::MouseEvent &) override;
     static constexpr int DW = 240, DH = 64;
     bool refresh();                          /* the dots worked out again; true when they changed */
 private:
     Panel &panel;
     uint8_t fb[DH][DW] = {}, shownFb[DH][DW] = {};
     juce::Image dots;
-    int S = 4;                               /* the dots image's pixels a dot (as many as the screen shows) */
+    int PW = DW * 4, PH = DH * 4;            /* the dots image's size: exactly the screen's pixels under the window */
     int dragRow = -1, dragParam = -1;
     float dragStart = 0, dragV = 0;
     void clear();
@@ -146,13 +147,16 @@ private:
     void bar(int x, int y, int w, int h, float f);
     void compose();
     int rowAt(float y) const;
+    juce::Point<int> dotAt(juce::Point<float> p) const;   /* where on the 240 x 64 dots a point of the window is */
+    int playParamAt(juce::Point<int> d) const;            /* PLAY: the parameter the element under a dot shows (-1: none) */
+    void setParam(int p, float v);                        /* (a click on an element: one undoable step) */
 };
 
 /* the LCD's pages: each up to four rows, a tone's parameter or a common one */
 struct Item { int p = -1; bool tone = false; };
 struct Page { juce::String title; std::vector<Item> items; };
 
-class Panel : public juce::Component, private juce::Timer
+class Panel : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     explicit Panel(JnProcessor &p);
@@ -178,6 +182,12 @@ public:
     void showHostMenu(int param);
     void choosePatch();                      /* (PLAY: a click on the LCD) */
     void startWrite();
+    /* a JD-990's SysEx (.syx): chosen at the DATA CARD slot, or dropped on the panel */
+    void chooseSyx();
+    void importSyx(const juce::File &f);
+    bool isInterestedInFileDrag(const juce::StringArray &files) override;
+    void filesDropped(const juce::StringArray &files, int, int) override;
+    std::unique_ptr<juce::FileChooser> chooser;
     int lastTouched = -1;
     juce::uint32 touchedAt = 0;
     juce::String message;                    /* (a line the LCD shows a moment: WRITE's answer) */
