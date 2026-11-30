@@ -843,6 +843,13 @@ void Panel::build()
         ledC([this, t] { return juce::jlimit(0.0f, 1.0f, proc.toneMeter[t].load() * 3.0f); }, 64, y);
         text(92, y, juce::String::charToString((juce::juce_wchar)('A' + t)), 10.5f);
     }
+    /* PHONE: the phone remote's QR code (its LED lit while the remote is on) */
+    {
+        auto *b = button("PHONE", 80, 1070, 70, 28, {});
+        b->cap = "PHONE";
+        b->onPress = [this, b] { proc.remote.showPanel(*b); };
+        withLed(b, [this] { return proc.remote.isEnabled() ? 1.0f : 0.0f; });
+    }
 
     /* row 1: WG | PITCH ENV | TVF | TVF ENV */
     float x = 176;

@@ -68,7 +68,7 @@ juce_add_binary_data(JNData SOURCES
     res/swtdr34mz-tag.png)
 
 target_sources(JdNein PRIVATE
-    src/PluginProcessor.cpp
+    swtd-remote/SwtdRemote.cpp src/PluginProcessor.cpp
     src/PluginEditor.cpp
     src/Art.cpp
     dsp/jdn.c
@@ -77,7 +77,7 @@ target_sources(JdNein PRIVATE
     dsp/params_data.c
     dsp/presets.c dsp/fx.c)
 
-target_include_directories(JdNein PRIVATE dsp src)
+target_include_directories(JdNein PRIVATE dsp src swtd-remote)
 
 target_compile_definitions(JdNein PUBLIC
     JUCE_WEB_BROWSER=0

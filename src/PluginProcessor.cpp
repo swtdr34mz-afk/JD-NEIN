@@ -49,7 +49,36 @@ JnProcessor::JnProcessor()
     uiScale.store(lastScale());
     paletteShown.store(lastPalette());
     loadUserPresets();
+    setupRemote();
 }
+
+/* the phone remote: tone A's and tone B's filter and level (C and D in their own tabs), the effects, portamento,
+ * ALL OFF and the patches (< >) */
+void JnProcessor::setupRemote()
+{
+    using K = swtd::remote::Kind;
+    static const char *const T[4] = {"TONE A", "TONE B", "TONE C", "TONE D"};
+    for (int t = 0; t < JN_NTONE && t < 4; t++)
+        for (auto [p, label] : {std::pair{(int)TP_CUTOFF, "Cutoff"}, {(int)TP_RES, "Resonance"}, {(int)TP_F_ENV, "Env Depth"}, {(int)TP_LEVEL, "Level"},
+                                {(int)TP_AE_T1, "A Attack"}, {(int)TP_AE_T2, "A Decay"}, {(int)TP_AE_LS, "A Sustain"}, {(int)TP_AE_T4, "A Release"}})
+            remote.addParam(paramId(t * TP_COUNT + p), label, T[t]);
+    for (auto [p, label] : {std::pair{(int)P_DS_DRIVE, "Distortion"}, {(int)P_PH_MIX, "Phaser"}, {(int)P_CH_LEVEL, "Chorus"}, {(int)P_DL_CLVL, "Delay"},
+                            {(int)P_DL_FB, "Feedback"}, {(int)P_RV_LEVEL, "Reverb"}, {(int)P_RV_TIME, "Rev Time"}, {(int)P_FX_BAL, "FX Balance"}})
+        remote.addParam(paramId(p), label, "FX");
+    remote.addParam(paramId(P_PORTA), "Portamento", "PERFORM", K::toggle);
+    remote.addParam(paramId(P_SOLO), "Solo", "PERFORM", K::toggle);
+    remote.addParam(paramId(P_PORTA_TIME), "Porta Time", "PERFORM");
+    remote.addParam(paramId(P_LEVEL), "Level", "PERFORM");
+    remote.addAction("alloff", "All Off", "PERFORM", [this] { panicRequest = 1; }, K::pad);
+    remote.setPresetHooks([this](int d) {
+                              const int n = getNumPrograms();
+                              if (n > 0)
+                                  setCurrentProgram((juce::jlimit(0, n - 1, program) + d + n) % n);
+                          },
+                          [this] { return getProgramName(program); });
+    remote.start();
+}
+
 
 static juce::File settingsFile()
 {

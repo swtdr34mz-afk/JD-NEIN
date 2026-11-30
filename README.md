@@ -54,6 +54,12 @@ Oben das Rack wie am JD-990, unten die Palette mit den Schiebereglern:
   Cutoff aller Tones um die Reglerstellung herum, ohne sie festzuhalten. Mod-Rad, Aftertouch, Expression (CC 11) und
   Velocity über die Control-Slots, Sustain (CC 64).
 
+## Phone remote
+
+**PHONE** (bottom of the PALETTE column, under TONE LEVEL): switch it on and scan the QR code with your phone (same Wi-Fi). The phone gets for each of the tones A-D its cutoff, resonance, env depth, level and amp envelope, the effects (distortion, phaser, chorus, delay, reverb, balance), portamento, solo, level, ALL OFF and the patches (< >).
+Nothing to install; *New link* makes old codes stop working. Windows may ask once about network access: allow it for
+private networks.
+
 ## Building
 
     cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release

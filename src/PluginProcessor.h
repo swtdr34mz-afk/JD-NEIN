@@ -8,6 +8,7 @@
 #include <atomic>
 #include "jdn.h"
 #include "presets.h"
+#include "SwtdRemote.h"
 
 class JnProcessor : public juce::AudioProcessor
 {
@@ -79,6 +80,13 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void handleMidi(const juce::MidiMessage &m);
     void sendParams(bool all);
+
+public:
+    /* the phone remote (swtd-remote/): the main controls from a phone on the Wi-Fi */
+    swtd::remote::Remote remote{"JD-NEIN", juce::Colour(0xff3fb5ff), this};
+
+private:
+    void setupRemote();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(JnProcessor)
 };
