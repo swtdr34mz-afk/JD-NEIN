@@ -45,6 +45,8 @@ public:
     static juce::File presetFolder();
     void loadUserPresets();
     int savePreset(const juce::String &name);
+    /* a JD-990's patches from a SysEx file (.syx): each written as a user patch, the first one loaded; how many */
+    int importSyx(const juce::File &file);
     /* a tone copied onto another (the display's TONE COPY) */
     void copyTone(int from, int to);
 
