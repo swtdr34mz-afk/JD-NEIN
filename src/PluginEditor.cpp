@@ -1360,6 +1360,14 @@ JnEditor::JnEditor(JnProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p)
     setResizable(true, true);
     panel.onPalette = [this] { showPalette(! proc.paletteShown.load()); };
     showPalette(proc.paletteShown.load());
+    addAndMakeVisible(help);
+    help.place(0.195f, -0.181f, 0.012f);
+    tips.setFinder([this](juce::Component &c, juce::Point<int> pt) -> swtd::Found {
+        juce::ignoreUnused(c, pt);
+        swtd::Found f;
+        if (auto *k = dynamic_cast<jn_ui::Control *>(&c)) { int i = k->index(); if (i >= 0 && i < (int)proc.getParameters().size()) f.param = proc.param(i); f.label = k->label; }
+        return f;
+    });
 }
 
 void JnEditor::showPalette(bool shown)
@@ -1383,6 +1391,7 @@ JnEditor::~JnEditor() { panel.onPalette = nullptr; JnProcessor::rememberScale(pr
 
 void JnEditor::resized()
 {
+    help.place(0.195f, -0.181f, 0.012f);
     float s = (float)getWidth() / (float)jn_ui::Panel::W;
     zoom.resized();   /* (the panel's scale, or the zoomed section's) */
     if (ready) proc.uiScale.store(s);
