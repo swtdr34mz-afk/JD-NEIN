@@ -4,6 +4,9 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>", each point on one line (the notes go into the Discord post as they are). After the merge into main the release is made by itself (auto-release.yml), the
 downloads are built into it, and the website and the Discord post follow.
 
+## 0.2.3
+- New: PALETTE button on the rack (under PHONES). It hides the editor below the rack, so the window is just the rack, small enough to sit next to your DAW. Press it again to bring the editor back. JD-NEIN remembers the choice. (Request from Doug, thanks!)
+
 ## 0.2.2
 <!-- no-announce -->
 New: a Mac installer (.pkg). Double-click it and the VST3, the AU and the standalone app go into the right folders - no copying and no Terminal (xattr) step any more. The first time, macOS asks once: System Settings -> Privacy & Security -> Open Anyway. Under Customize you can leave parts out.
