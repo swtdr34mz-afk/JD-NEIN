@@ -28,7 +28,7 @@ jobs:
       - name: build and run
         run: |
           cd tests && mkdir -p out
-          cc -O2 -Wall -o demo demo.c ../dsp/jdn.c ../dsp/waves.c ../dsp/params.c ../dsp/params_data.c ../dsp/presets.c ../dsp/fx.c -lm
+          cc -O2 -Wall -o demo demo.c ../dsp/jdn.c ../dsp/waves.c ../dsp/params.c ../dsp/params_data.c ../dsp/presets.c ../dsp/fx.c ../dsp/syx.c -lm
           ./demo
       - uses: actions/upload-artifact@v4
         with:
