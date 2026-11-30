@@ -6,6 +6,7 @@ downloads are built into it, and the website and the Discord post follow.
 
 ## 0.3.0
 New: PHONE REMOTE. Click PHONE on the rack (beside PALETTE), switch it on and scan the QR code with your phone (same Wi-Fi). The phone gets the four tones' filter, level and envelope, the effects, portamento, solo, ALL OFF and the patches - nothing to install. Windows may ask once about network access: allow it for private networks.
+New: your own phone page: tap EDIT on the phone to choose what is on it - hide controls, add any other control of the plugin, move and rename them, pick knob, fader or list and make your own tabs. Saved on this computer; DEFAULT brings the original page back.
 
 ## 0.2.3
 - New: PALETTE button on the rack (under PHONES). It hides the editor below the rack, so the window is just the rack, small enough to sit next to your DAW. Press it again to bring the editor back. JD-NEIN remembers the choice. (Request from Doug, thanks!)

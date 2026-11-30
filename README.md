@@ -59,6 +59,7 @@ Oben das Rack wie am JD-990, unten die Palette mit den Schiebereglern:
 **PHONE** (on the rack, beside PALETTE): switch it on and scan the QR code with your phone (same Wi-Fi). The phone gets for each of the tones A-D its cutoff, resonance, env depth, level and amp envelope, the effects (distortion, phaser, chorus, delay, reverb, balance), portamento, solo, level, ALL OFF and the patches (< >).
 Nothing to install; *New link* makes old codes stop working. Windows may ask once about network access: allow it for
 private networks.
+**EDIT** on the phone makes it your own page: hide controls, add any other control of the plugin, move and rename them, pick knob / fader / list and make your own tabs (saved on this computer; **DEFAULT** brings the original back).
 
 ## Building
 
