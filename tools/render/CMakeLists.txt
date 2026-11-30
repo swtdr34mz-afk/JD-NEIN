@@ -20,7 +20,7 @@ juce_add_binary_data(JNRenderData SOURCES
     ${R}/fonts/FiraSans-SemiBold.ttf ${R}/fonts/FiraSans-Bold.ttf ${R}/fonts/AnonymousPro-Bold.ttf ${R}/res/swtdr34mz-tag.png)
 target_sources(jn_render PRIVATE render.cpp
     ${R}/swtd-remote/SwtdRemote.cpp ${R}/src/PluginProcessor.cpp ${R}/src/PluginEditor.cpp ${R}/src/Art.cpp
-    ${R}/dsp/jdn.c ${R}/dsp/waves.c ${R}/dsp/params.c ${R}/dsp/params_data.c ${R}/dsp/presets.c ${R}/dsp/fx.c)
+    ${R}/dsp/jdn.c ${R}/dsp/waves.c ${R}/dsp/params.c ${R}/dsp/params_data.c ${R}/dsp/presets.c ${R}/dsp/fx.c ${R}/dsp/syx.c)
 target_include_directories(jn_render PRIVATE ${R}/dsp ${R}/src ${R}/swtd-remote)
 target_compile_definitions(jn_render PRIVATE
     JucePlugin_Name="JD-NEIN" JucePlugin_IsSynth=1 JucePlugin_WantsMidiInput=1 JucePlugin_ProducesMidiOutput=0
@@ -34,7 +34,7 @@ target_link_libraries(jn_render PRIVATE JNRenderData juce::juce_audio_utils juce
 juce_add_console_app(jn_ui_test PRODUCT_NAME "jn_ui_test")
 target_sources(jn_ui_test PRIVATE ui_test.cpp
     ${R}/swtd-remote/SwtdRemote.cpp ${R}/src/PluginProcessor.cpp ${R}/src/PluginEditor.cpp ${R}/src/Art.cpp
-    ${R}/dsp/jdn.c ${R}/dsp/waves.c ${R}/dsp/params.c ${R}/dsp/params_data.c ${R}/dsp/presets.c ${R}/dsp/fx.c)
+    ${R}/dsp/jdn.c ${R}/dsp/waves.c ${R}/dsp/params.c ${R}/dsp/params_data.c ${R}/dsp/presets.c ${R}/dsp/fx.c ${R}/dsp/syx.c)
 target_include_directories(jn_ui_test PRIVATE ${R}/dsp ${R}/src ${R}/swtd-remote)
 get_target_property(JN_DEFS jn_render COMPILE_DEFINITIONS)
 target_compile_definitions(jn_ui_test PRIVATE ${JN_DEFS})

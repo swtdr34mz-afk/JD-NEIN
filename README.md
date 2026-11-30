@@ -45,6 +45,9 @@ Oben das Rack wie am JD-990, unten die Palette mit den Schiebereglern:
   **INC / DEC** ändern sie. Auf dem Display selbst: eine Zeile anklicken und ziehen, oder das Mausrad.
 - **WRITE:** den Klang unter einem Namen speichern (Dokumente/JD-NEIN/Patches); er steht danach hinter den
   Werks-Patches, auch in der Programmliste der DAW.
+- **JD-990-Patches importieren:** auf den DATA-CARD-Schlitz klicken (oder eine .syx-Datei aufs Panel ziehen) und
+  einen SysEx-Dump des JD-990 wählen. Jeder Patch darin (intern, Card, Temporary, die Performance-Parts) wird ein
+  eigener Patch in Dokumente/JD-NEIN/Patches; die Wellen werden die nächsten Wellen von JD-NEIN.
 - **Die Palette:** WG (Welle, Coarse, Fine, Random Pitch, LFO-Tiefen), PITCH ENV, TVF (Mode, Cutoff, Resonance, Key
   Follow, Hüllkurve, Velocity, LFO), TVF ENV, TVA, TVA ENV, LFO 1 und 2 (Welle mit WAVE, Rate, Delay, Fade), die
   Effekte mit ihren ON-Tasten, COMMON (Level, Portamento mit ON, Analog Feel). Wer einen Regler bewegt, sieht ihn

@@ -75,7 +75,7 @@ target_sources(JdNein PRIVATE
     dsp/waves.c
     dsp/params.c
     dsp/params_data.c
-    dsp/presets.c dsp/fx.c)
+    dsp/presets.c dsp/fx.c dsp/syx.c)
 
 target_include_directories(JdNein PRIVATE dsp src swtd-remote)
 

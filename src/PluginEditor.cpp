@@ -738,6 +738,46 @@ Button *Panel::button(const juce::String &label, float x, float y, float w, floa
     return b;
 }
 
+/* the DATA CARD slot: a click opens a JD-990 SysEx file (the patches come in as the user's own) */
+namespace {
+struct CardSlot : juce::Component
+{
+    std::function<void()> onClick;
+    CardSlot() { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
+    void mouseUp(const juce::MouseEvent &e) override { if (e.mouseWasClicked() && onClick) onClick(); }
+};
+}
+
+void Panel::chooseSyx()
+{
+    chooser = std::make_unique<juce::FileChooser>("Import JD-990 patches (SysEx)", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory),
+                                                  "*.syx;*.SYX;*.mid;*.bin");
+    chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                         [this](const juce::FileChooser &fc) {
+                             auto f = fc.getResult();
+                             if (f.existsAsFile()) importSyx(f);
+                         });
+}
+
+void Panel::importSyx(const juce::File &f)
+{
+    int n = proc.importSyx(f);
+    message = n > 0 ? "IMPORTED " + juce::String(n) + (n == 1 ? " PATCH" : " PATCHES") : "NO JD-990 PATCH";
+    messageAt = juce::Time::getMillisecondCounter();
+    if (n > 0) setMode(PLAY);
+    lcd.repaint();
+}
+
+bool Panel::isInterestedInFileDrag(const juce::StringArray &files)
+{
+    for (auto &f : files) if (f.endsWithIgnoreCase(".syx")) return true;
+    return false;
+}
+void Panel::filesDropped(const juce::StringArray &files, int, int)
+{
+    for (auto &f : files) if (f.endsWithIgnoreCase(".syx")) { importSyx(juce::File(f)); return; }
+}
+
 void Panel::build()
 {
     auto T = [this](int p) { return [this, p] { return tp(p); }; };
@@ -788,6 +828,12 @@ void Panel::build()
         text(x, 290, modes[m], 11.0f);
     }
     {
+        {
+            auto *slot = new CardSlot();
+            slot->onClick = [this] { chooseSyx(); };
+            owned.emplace_back(slot); addAndMakeVisible(slot);
+            slot->setBounds(1160, 300, 296, 48);
+        }
         auto *b = button("WRITE", 1000, 332, 74, 30, [this] { startWrite(); });
         withLed(b, [this] { return nameEntry && nameEntry->isVisible() ? (std::fmod(juce::Time::getMillisecondCounter() * 0.004, 1.0) < 0.5 ? 1.0f : 0.0f) : 0.0f; });
         text(1000, 290, "WRITE", 11.0f);
@@ -1093,7 +1139,7 @@ void Panel::paintFace(juce::Graphics &g)
         g.setColour(Colour(0x30ffffff)); g.drawRoundedRectangle(bez.reduced(1.0f), 5.0f, 0.7f);
         jn_art::recess(g, lb.expanded(2.0f), 2.0f, 3.0f);
     }
-    /* the card slot (a data card, a wave card: for the look - this one plays without) */
+    /* the card slot: a click on it imports a JD-990's patches from a SysEx file (the wave card's: for the look) */
     {
         juce::Rectangle<float> slot(1168, 312, 280, 12);
         jn_art::recess(g, slot.expanded(6.0f, 6.0f), 4.0f, 3.0f);
@@ -1101,7 +1147,7 @@ void Panel::paintFace(juce::Graphics &g)
         g.setColour(Colour(0xff030303)); g.fillRoundedRectangle(slot, 2.0f);
         g.setColour(Colour(0x18ffffff)); g.drawLine(slot.getX() + 4, slot.getBottom() + 2.5f, slot.getRight() - 4, slot.getBottom() + 2.5f, 0.6f);
         g.setFont(F.heading(9.0f)); g.setColour(C_DIM);
-        g.drawText("DATA CARD", (int)slot.getX(), (int)slot.getBottom() + 8, 140, 18, juce::Justification::left);
+        g.drawText("DATA CARD  (.SYX)", (int)slot.getX(), (int)slot.getBottom() + 8, 160, 18, juce::Justification::left);
         g.drawText("WAVE EXP", (int)slot.getRight() - 140, (int)slot.getBottom() + 8, 140, 18, juce::Justification::right);
     }
     /* the dial's well */

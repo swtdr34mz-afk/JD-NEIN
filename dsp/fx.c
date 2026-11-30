@@ -263,25 +263,7 @@ static void effect_a(fx_t *f, const fx_params_t *p, int which, float *l, float *
         break;
     }
 }
-/* group A's orders (DS 0, PH 1, SP 2, EH 3): the 24 permutations, in the list's order (the first one fixed, then the
-   rest in order) */
-static int ASEQ[JN_NASEQ][4];
-static void aseq_build(void)
-{
-    static int done = 0;
-    if (done) return;
-    int k = 0;
-    for (int a = 0; a < 4; a++)
-        for (int b = 0; b < 4; b++) {
-            if (b == a) continue;
-            for (int c = 0; c < 4; c++) {
-                if (c == a || c == b) continue;
-                ASEQ[k][0] = a; ASEQ[k][1] = b; ASEQ[k][2] = c; ASEQ[k][3] = 6 - a - b - c;
-                k++;
-            }
-        }
-    done = 1;
-}
+/* group A's orders: JN_ASEQ (params_data.c, in the JD-990's own order) */
 /* group B's (CH 0, DL 1, RV 2) */
 static const int BSEQ[JN_NBSEQ][3] = { { 0, 1, 2 }, { 0, 2, 1 }, { 1, 0, 2 }, { 1, 2, 0 }, { 2, 0, 1 }, { 2, 1, 0 } };
 
@@ -442,8 +424,7 @@ void fx_process(fx_t *f, const fx_params_t *p, float *l, float *r, int n)
         for (int i = 0; i < RV_N; i++) { memset(f->rv.line[i], 0, sizeof(float) * (size_t)f->rv.cap[i]); f->rv.lp[i] = 0; }
         f->last_rv_type = p->rv_type;
     }
-    aseq_build();
-    const int *seq = ASEQ[p->a_seq < 0 ? 0 : p->a_seq >= JN_NASEQ ? JN_NASEQ - 1 : p->a_seq];
+    const uint8_t *seq = JN_ASEQ[p->a_seq < 0 ? 0 : p->a_seq >= JN_NASEQ ? JN_NASEQ - 1 : p->a_seq];
     const int *bseq = BSEQ[p->b_seq < 0 ? 0 : p->b_seq >= JN_NBSEQ ? JN_NBSEQ - 1 : p->b_seq];
     /* the balance: up to the middle each side at full, then the other side gives way */
     float ga = p->balance < 0.5f ? 1.0f : 2.0f * (1.0f - p->balance), gb = p->balance > 0.5f ? 1.0f : 2.0f * p->balance;

@@ -152,7 +152,7 @@ private:
 struct Item { int p = -1; bool tone = false; };
 struct Page { juce::String title; std::vector<Item> items; };
 
-class Panel : public juce::Component, private juce::Timer
+class Panel : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     explicit Panel(JnProcessor &p);
@@ -178,6 +178,12 @@ public:
     void showHostMenu(int param);
     void choosePatch();                      /* (PLAY: a click on the LCD) */
     void startWrite();
+    /* a JD-990's SysEx (.syx): chosen at the DATA CARD slot, or dropped on the panel */
+    void chooseSyx();
+    void importSyx(const juce::File &f);
+    bool isInterestedInFileDrag(const juce::StringArray &files) override;
+    void filesDropped(const juce::StringArray &files, int, int) override;
+    std::unique_ptr<juce::FileChooser> chooser;
     int lastTouched = -1;
     juce::uint32 touchedAt = 0;
     juce::String message;                    /* (a line the LCD shows a moment: WRITE's answer) */
