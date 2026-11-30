@@ -65,7 +65,7 @@ UiResources::~UiResources()
     delete rackImg; rackImg = nullptr; delete palImg; palImg = nullptr; coatScale = 0;
 }
 /* the panel's print, bigger than the JD's own so it reads at the window's size (users found it too small) */
-constexpr float PRINT = 1.4f;
+constexpr float PRINT = 1.6f;   /* (all print bigger at once: readable on a 1080p screen, too) */
 juce::Font Fonts::label(float h) const { return juce::Font(juce::FontOptions(semi).withHeight(h * PRINT)).withExtraKerningFactor(0.04f); }
 juce::Font Fonts::heading(float h) const { return juce::Font(juce::FontOptions(semi).withHeight(h * PRINT)).withExtraKerningFactor(0.14f); }
 juce::Font Fonts::logo(float h) const { return juce::Font(juce::FontOptions(bold).withHeight(h)).withExtraKerningFactor(0.02f); }
@@ -223,7 +223,10 @@ void Button::paint(juce::Graphics &g)
     juce::uint32 v = hashOf(label + cap, getX(), getY());
     jn_art::button(g, r, down, v, Colour(0xff6b6e72));
     if (cap.isNotEmpty()) {
-        g.setFont(Fonts::get().heading(cap.length() > 2 ? 10.0f : 13.0f));
+        auto cf = Fonts::get().heading(cap.length() > 2 ? 10.0f : 13.0f);
+        const float cw = juce::GlyphArrangement::getStringWidth(cf, cap), room = r.getWidth() - 8.0f;
+        if (cw > room) cf = cf.withHorizontalScale(juce::jmax(0.7f, room / cw));   /* (a long cap a little narrower, never cut) */
+        g.setFont(cf);
         g.setColour(Colour(0xff1c1d1f).withAlpha(0.85f));
         g.drawText(cap, r.translated(0, down ? 0.8f : 0.0f), juce::Justification::centred);
     }
@@ -410,22 +413,28 @@ bool Lcd::refresh()
     compose();
     if (memcmp(fb, shownFb, sizeof fb) == 0 && dots.isValid()) return false;
     memcpy(shownFb, fb, sizeof fb);
-    /* the dots: each a square and a gap a quarter its size, the unlit ones faintly there (as on a real LCD) */
-    if (!dots.isValid() || dots.getWidth() != DW * S) dots = juce::Image(juce::Image::ARGB, DW * S, DH * S, true);
-    const int gapW = juce::jmax(1, S / 4);
+    /* the dots, drawn at exactly the screen's pixels (no scaling afterwards, so the print stays sharp): each dot a
+       square and, when there is room, a gap a fifth its size; the unlit ones faintly there (as on a real LCD). At
+       small sizes (about 2 pixels a dot, a 1080p screen) the gaps go and the dots touch, like a crisp pixel font. */
+    if (!dots.isValid() || dots.getWidth() != PW || dots.getHeight() != PH) dots = juce::Image(juce::Image::ARGB, PW, PH, true);
+    const float cell = (float)PW / (float)DW;
+    const int gapW = cell >= 3.5f ? juce::jmax(1, (int)std::lround(cell / 5.0f)) : 0;
     juce::Image::BitmapData bd(dots, juce::Image::BitmapData::writeOnly);
-    const juce::PixelARGB on(236, 18, 26, 8), ghost(20, 10, 30, 0), gap(0, 0, 0, 0);
+    const juce::PixelARGB on(236, 18, 26, 8), ghost(cell >= 3.5f ? 20 : 12, 10, 30, 0), gap(0, 0, 0, 0);
     juce::PixelARGB onP = on, ghP = ghost;
     onP.premultiply(); ghP.premultiply();
-    for (int y = 0; y < DH; y++)
+    for (int y = 0; y < DH; y++) {
+        const int y0 = y * PH / DH, y1 = (y + 1) * PH / DH;
         for (int x = 0; x < DW; x++) {
-            bool lit = fb[y][x] != 0;
-            for (int j = 0; j < S; j++)
-                for (int i = 0; i < S; i++) {
-                    auto *px = (juce::PixelARGB *)bd.getPixelPointer(x * S + i, y * S + j);
-                    *px = (i >= S - gapW || j >= S - gapW) ? gap : lit ? onP : ghP;
+            const int x0 = x * PW / DW, x1 = (x + 1) * PW / DW;
+            const bool lit = fb[y][x] != 0;
+            for (int j = y0; j < y1; j++)
+                for (int i = x0; i < x1; i++) {
+                    auto *px = (juce::PixelARGB *)bd.getPixelPointer(i, j);
+                    *px = (i >= x1 - gapW || j >= y1 - gapW) ? gap : lit ? onP : ghP;
                 }
         }
+    }
     return true;
 }
 
@@ -433,15 +442,21 @@ void Lcd::paint(juce::Graphics &g)
 {
     auto r = getLocalBounds().toFloat();
     jn_art::lcdBackground(g, r);
-    int want = juce::jlimit(4, 12, (int)std::lround(g.getInternalContext().getPhysicalPixelScaleFactor() * (r.getWidth() - 20.0f) / (float)DW));
-    if (want != S) { S = want; dots = {}; memset(shownFb, 0xff, sizeof shownFb); }
-    if (!dots.isValid()) refresh();
-    /* the dots' shadow on the backlight behind them (the liquid crystal sits a hair above it) */
     auto in = r.reduced(10.0f, 8.0f);
+    const float phys = g.getInternalContext().getPhysicalPixelScaleFactor();
+    const int pw = juce::jmax(DW, (int)std::lround(in.getWidth() * phys)), ph = juce::jmax(DH, (int)std::lround(in.getHeight() * phys));
+    if (pw != PW || ph != PH) { PW = pw; PH = ph; dots = {}; memset(shownFb, 0xff, sizeof shownFb); }
+    if (!dots.isValid()) refresh();
+    /* one image pixel a screen pixel: no smoothing, which would blur the dots */
+    g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+    const auto place = [&](float dx, float dy) {
+        return juce::AffineTransform::scale(in.getWidth() / (float)PW, in.getHeight() / (float)PH).translated(in.getX() + dx, in.getY() + dy);
+    };
+    /* the dots' shadow on the backlight behind them (the liquid crystal sits a hair above it) */
     g.setOpacity(0.18f);
-    g.drawImage(dots, in.translated(0.9f, 1.2f), juce::RectanglePlacement::stretchToFit);
+    g.drawImageTransformed(dots, place(0.9f, 1.2f));
     g.setOpacity(1.0f);
-    g.drawImage(dots, in, juce::RectanglePlacement::stretchToFit);
+    g.drawImageTransformed(dots, place(0.0f, 0.0f));
     jn_art::lcdGlass(g, r, panel.lamp);
 }
 
@@ -453,13 +468,68 @@ int Lcd::rowAt(float y) const
     return dy < 11.0f ? -1 : juce::jlimit(0, 3, r);
 }
 
+juce::Point<int> Lcd::dotAt(juce::Point<float> p) const
+{
+    auto in = getLocalBounds().toFloat().reduced(10.0f, 8.0f);
+    return { (int)std::floor((p.x - in.getX()) / in.getWidth() * (float)DW), (int)std::floor((p.y - in.getY()) / in.getHeight() * (float)DH) };
+}
+
+/* PLAY: the elements on the LCD that can be clicked (as compose() lays them out) */
+static const int LCD_FX_P[7] = { P_DS_ON, P_PH_ON, P_SP_ON, P_EH_ON, P_CH_ON, P_DL_ON, P_RV_ON };
+int Lcd::playParamAt(juce::Point<int> d) const
+{
+    if (d.y >= 33 && d.y <= 46 && d.x >= 0 && d.x < DW) return TP(juce::jlimit(0, JN_NTONE - 1, d.x / 60), TP_ON);   /* the tones */
+    if (d.y >= 47 && d.y <= 55 && d.x >= 0 && d.x < 54) return P_STRUCT_AB;
+    if (d.y >= 47 && d.y <= 55 && d.x >= 54 && d.x < 108) return P_STRUCT_CD;
+    if (d.y >= 56 && d.x >= 0 && d.x < 7 * 18) return LCD_FX_P[juce::jlimit(0, 6, d.x / 18)];                         /* the effects */
+    if (d.y >= 56 && d.x >= DW - 48) return P_OCTAVE;
+    return -1;
+}
+
+void Lcd::setParam(int p, float v)
+{
+    auto *pr = panel.proc.param(p);
+    pr->beginChangeGesture();
+    panel.proc.setValue(p, v);
+    pr->endChangeGesture();
+    panel.touched(p);
+    repaint();
+}
+
+void Lcd::mouseMove(const juce::MouseEvent &e)
+{
+    bool hand = panel.mode == Panel::PLAY ? true : dotAt(e.position).y < 11 || rowAt(e.position.y) >= 0;
+    setMouseCursor(hand ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
 void Lcd::mouseDown(const juce::MouseEvent &e)
 {
     dragRow = -1; dragParam = -1;
+    const auto d = dotAt(e.position);
     if (panel.mode == Panel::PLAY) {
-        if (!e.mods.isPopupMenu()) panel.choosePatch();
+        /* the patch's line opens the patch list; the tones, structures, effects and octave each do what they show */
+        const int p = playParamAt(d);
+        if (p < 0) { if (!e.mods.isPopupMenu()) panel.choosePatch(); return; }
+        if (e.mods.isPopupMenu()) { panel.showHostMenu(p); return; }
+        if (p == TP(0, TP_ON) || p == TP(1, TP_ON) || p == TP(2, TP_ON) || p == TP(3, TP_ON)) {
+            /* a click picks the tone to edit; a click on the tone already picked (so: a double-click) switches it on / off */
+            const int t = juce::jlimit(0, JN_NTONE - 1, d.x / 60);
+            if (t != panel.tone()) setParam(P_EDIT_TONE, (float)t);
+            else setParam(p, panel.proc.value(p) > 0.5f ? 0.0f : 1.0f);
+            return;
+        }
+        const auto *info = jn_param_info(p);
+        if (info->kind == PK_SWITCH) { setParam(p, panel.proc.value(p) > 0.5f ? 0.0f : 1.0f); return; }
+        /* the structures and the octave: one step up (Shift: down), round again at the end */
+        const float lo = 0.0f, hi = jn_param_max(p);
+        float v = std::round(panel.proc.value(p)) + (e.mods.isShiftDown() ? -1.0f : 1.0f);
+        if (v > hi) v = lo;
+        if (v < lo) v = hi;
+        setParam(p, v);
         return;
     }
+    /* EDIT, COMMON, EFX: the title line turns the pages (left half back, right half on) */
+    if (d.y < 11) { if (!e.mods.isPopupMenu()) panel.pageStep(d.x < DW / 2 ? -1 : 1); return; }
     int r = rowAt(e.position.y);
     const Page &page = panel.currentPage();
     if (r < 0 || r >= (int)page.items.size()) return;
@@ -1113,9 +1183,15 @@ void Panel::paintFace(juce::Graphics &g)
         g.setFont(F.heading(12.5f));
         g.setColour(C_PRINT.withAlpha(0.9f));
         g.drawText("SUPER NEIN", 104, 82, 300, 20, juce::Justification::left);
-        g.setFont(F.heading(7.4f));
-        g.setColour(C_DIM);
-        g.drawText("24 VOICE  4 TONE  LINEAR SYNTHESIZER MODULE", 104, 102, 400, 18, juce::Justification::left);
+        {   /* as wide as the rule under it (the bigger print a little narrower, so it stays clear of the LCD) */
+            const juce::String sub = "24 VOICE  4 TONE  LINEAR SYNTHESIZER MODULE";
+            auto sf = F.heading(7.8f);
+            const float sw = juce::GlyphArrangement::getStringWidth(sf, sub);
+            if (sw > 250.0f) sf = sf.withHorizontalScale(250.0f / sw);
+            g.setFont(sf);
+            g.setColour(C_DIM);
+            g.drawText(sub, 104, 102, 252, 18, juce::Justification::left);
+        }
         /* a thin rule, as on the JD */
         g.setColour(C_PRINT.withAlpha(0.35f)); g.fillRect(104.0f, 124.0f, 250.0f, 1.0f);
     }
@@ -1208,7 +1284,17 @@ void Panel::paintFace(juce::Graphics &g)
     /* the printed labels: a white paint, each a hair off its place */
     for (auto &t : texts) {
         if (t.s.isEmpty()) continue;
-        g.setFont(t.size >= 11.5f ? F.heading(t.size) : F.label(t.size));
+        auto font = t.size >= 11.5f ? F.heading(t.size) : F.label(t.size);
+        if (t.just == 1) {
+            /* a centred label as wide as the room to its neighbours on the same line: a long one a little narrower */
+            float room = 160.0f;
+            for (auto &o : texts)
+                if (&o != &t && o.just == 1 && !o.s.isEmpty() && std::abs(o.at.y - t.at.y) < 4.0f) room = juce::jmin(room, std::abs(o.at.x - t.at.x));
+            room -= 7.0f;
+            const float w = juce::GlyphArrangement::getStringWidth(font, t.s);
+            if (w > room && room > 10.0f) font = font.withHorizontalScale(juce::jmax(0.72f, room / w));
+        }
+        g.setFont(font);
         auto just = t.just == 1 ? juce::Justification::centred : t.just == 2 ? juce::Justification::centredRight : juce::Justification::centredLeft;
         juce::Rectangle<float> r = t.just == 1 ? juce::Rectangle<float>(t.at.x - 80, t.at.y - 12, 160, 24)
                                  : t.just == 2 ? juce::Rectangle<float>(t.at.x - 160, t.at.y - 12, 160, 24) : juce::Rectangle<float>(t.at.x, t.at.y - 12, 160, 24);

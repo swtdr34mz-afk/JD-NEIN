@@ -130,13 +130,14 @@ public:
     void mouseDrag(const juce::MouseEvent &) override;
     void mouseUp(const juce::MouseEvent &) override;
     void mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &) override;
+    void mouseMove(const juce::MouseEvent &) override;
     static constexpr int DW = 240, DH = 64;
     bool refresh();                          /* the dots worked out again; true when they changed */
 private:
     Panel &panel;
     uint8_t fb[DH][DW] = {}, shownFb[DH][DW] = {};
     juce::Image dots;
-    int S = 4;                               /* the dots image's pixels a dot (as many as the screen shows) */
+    int PW = DW * 4, PH = DH * 4;            /* the dots image's size: exactly the screen's pixels under the window */
     int dragRow = -1, dragParam = -1;
     float dragStart = 0, dragV = 0;
     void clear();
@@ -146,6 +147,9 @@ private:
     void bar(int x, int y, int w, int h, float f);
     void compose();
     int rowAt(float y) const;
+    juce::Point<int> dotAt(juce::Point<float> p) const;   /* where on the 240 x 64 dots a point of the window is */
+    int playParamAt(juce::Point<int> d) const;            /* PLAY: the parameter the element under a dot shows (-1: none) */
+    void setParam(int p, float v);                        /* (a click on an element: one undoable step) */
 };
 
 /* the LCD's pages: each up to four rows, a tone's parameter or a common one */
