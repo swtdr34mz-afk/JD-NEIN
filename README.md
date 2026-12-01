@@ -47,7 +47,7 @@ Oben das Rack, unten die Palette mit den Schiebereglern:
   **INC / DEC** ändern sie. Auf dem Display selbst: eine Zeile anklicken und ziehen, oder das Mausrad.
 - **WRITE:** den Klang unter einem Namen speichern (Dokumente/JEIN/Patches); er steht danach hinter den
   Werks-Patches, auch in der Programmliste der DAW.
-- **JD-990-Patches importieren:** auf den DATA-CARD-Schlitz klicken (oder eine .syx-Datei aufs Panel ziehen) und
+- **JD-990-Patches importieren:** auf IMPORT (SYSEX) klicken (oder eine .syx-Datei aufs Panel ziehen) und
   einen SysEx-Dump des JD-990 wählen. Jeder Patch darin (intern, Card, Temporary, die Performance-Parts) wird ein
   eigener Patch in Dokumente/JEIN/Patches; die Wellen werden die nächsten Wellen von JEIN.
 - **Die Palette:** WG (Welle, Coarse, Fine, Random Pitch, LFO-Tiefen), PITCH ENV, TVF (Mode, Cutoff, Resonance, Key

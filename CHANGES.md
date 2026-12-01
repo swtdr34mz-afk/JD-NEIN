@@ -4,6 +4,10 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>", each point on one line (the notes go into the Discord post as they are). After the merge into main the release is made by itself (auto-release.yml), the
 downloads are built into it, and the website and the Discord post follow.
 
+## 0.7.0
+<!-- no-announce -->
+- New look: an amber display, the palette's sections in JEIN's own amber shades, and an IMPORT key for SysEx files instead of the card slot.
+
 ## 0.6.1
 <!-- no-announce -->
 - The Linux download is back (the build's plugin check now tries again after a rare crash of the test tool).
