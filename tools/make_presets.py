@@ -229,7 +229,7 @@ patch("Night Pizz", "KEY",
        "level": 0.55, "pan": 15},
       {"wave": "Marimba", "coarse": 24, "ae": (0.001, 1, 0.3, 0.2, 0.4, 0, 0.2), "velo": 45, "level": 0.32, "pankf": 30})
 # 3 - the string machine of the JD: section, solo violin on top, cellos underneath, a saw for the shine
-patch("990 Strings", "PAD",
+patch("Neun Strings", "PAD",
       {"ch": (0.42, 0.55, 0.011, 0.05, 0.55), "rv": ("HALL 2", 0.025, 0.55, 3.6, 6300, 0.36), "eq": (200, 2, 1250, 1, -2, 8000, 2)},
       {"wave": "Strings", "cutoff": 4200, "res": 0.1, "fkf": 50, "fvelo": 25, "fenv": 1.5, "fe": (0.4, 1, 1.2, 0.8, 2, 0.75, 1.2, 0.3),
        "ae": (0.35, 1, 1.5, 0.95, 2, 0.92, 1.3), "velo": 20, "level": 0.85, "pan": -18,
@@ -394,7 +394,7 @@ patch("Clavinet Nein", "KEY",
       {"ds": ("MELLOW DRIVE", 0.35, 0.65), "ph": (900, 0.6, 0.4, 0.3, 0.35), "rv": ("ROOM 1", 0.005, 0.5, 0.8, 6300, 0.15)},
       {"wave": "Clav", "cutoff": 3000, "res": 0.35, "fkf": 70, "fvelo": 40, "fenv": 1.6, "fe": (0.001, 1, 0.3, 0.3, 1, 0.2, 0.08, 0),
        "ae": (0.001, 1, 1.2, 0.5, 3, 0.3, 0.08), "velo": 40, "level": 0.85, "c2": [("CUTOFF", 30)]})
-patch("Organ 990", "KEY",
+patch("Orgel Nein", "KEY",
       {"ds": ("MELLOW DRIVE", 0.25, 0.7), "ch": (6.5, 0.35, 0.004, 0.1, 0.6), "rv": ("ROOM 2", 0.01, 0.5, 1.3, 6300, 0.2)},
       {"wave": "Organ 1", "ae": ORGAN, "velo": 0, "level": 0.8, "lfo1": ("TRI", 6.2, 0, 0, "0", False, 0, 0, 0), "c1": [("P-LFO1", 20)]},
       {"wave": "Organ 2", "coarse": 12, "ae": (0.001, 1, 0.45, 0.25, 1, 0.2, 0.03), "velo": 0, "level": 0.5})
@@ -502,7 +502,7 @@ patch("Sax Solo", "LEAD",
       {"wave": "Sax", "cutoff": 2400, "fkf": 50, "fvelo": 40, "fenv": 1.2, "fe": (0.05, 1, 0.4, 0.7, 1, 0.65, 0.2, 0),
        "ae": (0.03, 1, 0.3, 0.9, 1, 0.9, 0.2), "velo": 30, "level": 0.85, "lfo1": vib(5.2, 0.4, 0.8, 0.14), "c1": [("P-LFO1", 25)]})
 
-patch("JD Brass", "BRASS",
+patch("Jein Brass", "BRASS",
       {"rv": ("HALL 1", 0.02, 0.5, 2.0, 6300, 0.24), "ch": (0.5, 0.45, 0.01, 0, 0.45)},
       {"wave": "Brass", "cutoff": 900, "res": 0.15, "fkf": 50, "fvelo": 35, "fenv": 2.2, "fe": (0.08, 1, 0.5, 0.6, 1, 0.55, 0.25, 0),
        "ae": (0.04, 1, 0.4, 0.9, 1, 0.9, 0.3), "velo": 35, "level": 0.85},

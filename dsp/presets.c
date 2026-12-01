@@ -65,7 +65,7 @@ static const jn_set_t S2[] = {  /* Night Pizz */
     { P_CH_LEVEL, 0.3f }, { P_EQ_LOWF, 0.0f }, { P_EQ_LOW, 0.56667f }, { P_EQ_MIDF, 10.0f }, { P_EQ_MIDQ, 1.0f },
     { P_EQ_MID, 0.56667f }, { P_EQ_HIGHF, 1.0f }, { P_EQ_HIGH, 0.63333f }, { P_LEVEL, 0.99984f }, { -1, 0 }
 };
-static const jn_set_t S3[] = {  /* 990 Strings */
+static const jn_set_t S3[] = {  /* Neun Strings */
     { TP(0, TP_ON), 1.0f }, { TP(0, TP_WAVE), 31.0f }, { TP(0, TP_CUTOFF), 0.77142f }, { TP(0, TP_RES), 0.1f },
     { TP(0, TP_F_KF), 0.6f }, { TP(0, TP_F_VELO), 0.75f }, { TP(0, TP_F_ENV), 0.575f }, { TP(0, TP_FE_T1), 0.30109f },
     { TP(0, TP_FE_L1), 1.0f }, { TP(0, TP_FE_T2), 0.40882f }, { TP(0, TP_FE_L2), 0.8f },
@@ -541,7 +541,7 @@ static const jn_set_t S23[] = {  /* Clavinet Nein */
     { P_RV_ON, 1.0f }, { P_RV_TYPE, 0.0f }, { P_RV_PRE, 0.04167f }, { P_RV_ER, 0.5f }, { P_RV_TIME, 0.39247f },
     { P_RV_HF, 11.0f }, { P_RV_LEVEL, 0.15f }, { P_LEVEL, 0.6942f }, { -1, 0 }
 };
-static const jn_set_t S24[] = {  /* Organ 990 */
+static const jn_set_t S24[] = {  /* Orgel Nein */
     { TP(0, TP_ON), 1.0f }, { TP(0, TP_WAVE), 59.0f }, { TP(0, TP_AE_T1), 0.0f }, { TP(0, TP_AE_L1), 1.0f },
     { TP(0, TP_AE_T2), 0.0f }, { TP(0, TP_AE_L2), 1.0f }, { TP(0, TP_AE_T3), 0.0f }, { TP(0, TP_AE_LS), 1.0f },
     { TP(0, TP_AE_T4), 0.1447f }, { TP(0, TP_VELO), 0.5f }, { TP(0, TP_LEVEL), 0.8f }, { TP(0, TP_L1_WAVE), 0.0f },
@@ -864,7 +864,7 @@ static const jn_set_t S46[] = {  /* Sax Solo */
     { P_PORTA_TYPE, 0.0f }, { P_RV_ON, 1.0f }, { P_RV_TYPE, 1.0f }, { P_RV_PRE, 0.125f }, { P_RV_ER, 0.5f },
     { P_RV_TIME, 0.5233f }, { P_RV_HF, 11.0f }, { P_RV_LEVEL, 0.22f }, { P_LEVEL, 0.88073f }, { -1, 0 }
 };
-static const jn_set_t S47[] = {  /* JD Brass */
+static const jn_set_t S47[] = {  /* Jein Brass */
     { TP(0, TP_ON), 1.0f }, { TP(0, TP_WAVE), 42.0f }, { TP(0, TP_CUTOFF), 0.54919f }, { TP(0, TP_RES), 0.15f },
     { TP(0, TP_F_KF), 0.6f }, { TP(0, TP_F_VELO), 0.85f }, { TP(0, TP_F_ENV), 0.61f }, { TP(0, TP_FE_T1), 0.19174f },
     { TP(0, TP_FE_L1), 1.0f }, { TP(0, TP_FE_T2), 0.32041f }, { TP(0, TP_FE_L2), 0.6f }, { TP(0, TP_FE_T3), 0.3886f },
@@ -1076,7 +1076,7 @@ const jn_preset_t JN_PRESETS[] = {
     { "INIT", "INIT", S0 },
     { "Dawn Sweep", "PAD", S1 },
     { "Night Pizz", "KEY", S2 },
-    { "990 Strings", "PAD", S3 },
+    { "Neun Strings", "PAD", S3 },
     { "Deep Crystal", "PAD", S4 },
     { "Fourth Dimension", "PAD", S5 },
     { "Nasty Reso", "BASS", S6 },
@@ -1097,7 +1097,7 @@ const jn_preset_t JN_PRESETS[] = {
     { "Grand Piano", "KEY", S21 },
     { "Tine Piano", "KEY", S22 },
     { "Clavinet Nein", "KEY", S23 },
-    { "Organ 990", "KEY", S24 },
+    { "Orgel Nein", "KEY", S24 },
     { "Cathedral", "KEY", S25 },
     { "Harpsichord", "KEY", S26 },
     { "Mallet Mix", "BELL", S27 },
@@ -1120,7 +1120,7 @@ const jn_preset_t JN_PRESETS[] = {
     { "Pan Flute", "LEAD", S44 },
     { "Shakuhachi", "LEAD", S45 },
     { "Sax Solo", "LEAD", S46 },
-    { "JD Brass", "BRASS", S47 },
+    { "Jein Brass", "BRASS", S47 },
     { "Horn Section", "BRASS", S48 },
     { "Glass Cathedral", "PAD", S49 },
     { "Warm Blanket", "PAD", S50 },
