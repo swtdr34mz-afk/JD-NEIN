@@ -493,10 +493,10 @@ void led(juce::Graphics &g, juce::Point<float> c, float r, Colour col, float on)
 /* ---------------------------------------------------------------------------------- the LCD --- */
 void lcdBackground(juce::Graphics &g, juce::Rectangle<float> r)
 {
-    /* the backlight: yellow-green, brighter toward the lamps along its edge, a little uneven */
-    juce::ColourGradient bl(Colour(0xffb6cf3e), r.getCentreX(), r.getCentreY(), Colour(0xff8aa82a), r.getX(), r.getY(), true);
+    /* the backlight: amber, brighter toward the lamps along its edge, a little uneven */
+    juce::ColourGradient bl(Colour(0xffeaa443), r.getCentreX(), r.getCentreY(), Colour(0xffbb7a26), r.getX(), r.getY(), true);
     g.setGradientFill(bl); g.fillRect(r);
-    juce::ColourGradient edge(Colour(0x30f4ff9a), r.getX(), r.getBottom(), Colour(0x00f4ff9a), r.getX(), r.getBottom() - r.getHeight() * 0.35f, false);
+    juce::ColourGradient edge(Colour(0x30ffe0a8), r.getX(), r.getBottom(), Colour(0x00ffe0a8), r.getX(), r.getBottom() - r.getHeight() * 0.35f, false);
     g.setGradientFill(edge); g.fillRect(r);
     for (int k = 0; k < 9; k++) {
         float x = r.getX() + r.getWidth() * (float)k / 8.0f;
