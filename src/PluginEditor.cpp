@@ -1172,19 +1172,19 @@ void Panel::paintFace(juce::Graphics &g)
     jn_art::screw(g, { 22, (float)PAL_Y + 22 }, 7.0f, 41); jn_art::screw(g, { (float)W - 22, (float)PAL_Y + 22 }, 7.0f, 42);
     jn_art::screw(g, { 22, (float)H - 22 }, 7.0f, 43); jn_art::screw(g, { (float)W - 22, (float)H - 22 }, 7.0f, 44);
 
-    /* the name, in the JD's slanted letters */
+    /* the name, in slanted letters */
     {
         juce::GlyphArrangement ga;
-        ga.addLineOfText(F.logo(50.0f), "JD-NEIN", 0, 0);
+        ga.addLineOfText(F.logo(50.0f), "JEIN", 0, 0);
         juce::Path np; ga.createPath(np);
         auto tr = juce::AffineTransform::shear(-0.22f, 0).translated(102, 72);
         g.setColour(Colour(0x90000000)); g.fillPath(np, tr.translated(-0.8f, 1.4f));
         g.setColour(C_PRINT); g.fillPath(np, tr);
         g.setFont(F.heading(12.5f));
         g.setColour(C_PRINT.withAlpha(0.9f));
-        g.drawText("SUPER NEIN", 104, 82, 300, 20, juce::Justification::left);
+        g.drawText("JA. NEIN. VIELLEICHT.", 104, 82, 300, 20, juce::Justification::left);
         {   /* as wide as the rule under it (the bigger print a little narrower, so it stays clear of the LCD) */
-            const juce::String sub = "24 VOICE  4 TONE  LINEAR SYNTHESIZER MODULE";
+            const juce::String sub = "24 VOICE  4 TONE  SYNTHESIZER MODULE";
             auto sf = F.heading(7.8f);
             const float sw = juce::GlyphArrangement::getStringWidth(sf, sub);
             if (sw > 250.0f) sf = sf.withHorizontalScale(250.0f / sw);
@@ -1192,7 +1192,7 @@ void Panel::paintFace(juce::Graphics &g)
             g.setColour(C_DIM);
             g.drawText(sub, 104, 102, 252, 18, juce::Justification::left);
         }
-        /* a thin rule, as on the JD */
+        /* a thin rule */
         g.setColour(C_PRINT.withAlpha(0.35f)); g.fillRect(104.0f, 124.0f, 250.0f, 1.0f);
     }
     if (tag.isValid()) {

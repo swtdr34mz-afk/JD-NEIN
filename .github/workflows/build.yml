@@ -1,4 +1,4 @@
-# Builds JD-NEIN for Windows (VST3), the Mac (VST3, AU, Standalone; Apple Silicon and Intel) and Linux (VST3, LV2,
+# Builds JEIN for Windows (VST3), the Mac (VST3, AU, Standalone; Apple Silicon and Intel) and Linux (VST3, LV2,
 # Standalone) on every push, checks it with pluginval, runs the engine's tests and renders the panel.
 # The zips are under the run's "Artifacts"; a tag v* (or a release published on GitHub) also puts them in its release.
 # Mac runners are scarce (a few at a time for the whole account): the Mac builds only on a release (tag, release,
@@ -40,7 +40,7 @@ jobs:
           ./demo
       - uses: actions/upload-artifact@v4
         with:
-          name: JDNEIN-demo-sounds
+          name: JEIN-demo-sounds
           path: tests/out/*.wav
 
   # the panel as pictures (tools/render): the look, checked without a DAW
@@ -63,7 +63,7 @@ jobs:
           xvfb-run -a build-render/jn_ui_test_artefacts/Release/jn_ui_test || build-render/jn_ui_test_artefacts/Release/jn_ui_test
       - uses: actions/upload-artifact@v4
         with:
-          name: JDNEIN-panel
+          name: JEIN-panel
           path: shots/*.png
 
   build:
@@ -96,7 +96,7 @@ jobs:
             try { Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip; Expand-Archive pluginval.zip -DestinationPath pluginval; break }
             catch { if ($i -eq 6) { throw }; Start-Sleep -Seconds 10 }
           }
-          $p = Start-Process -FilePath pluginval/pluginval.exe -ArgumentList '--strictness-level','8','--timeout-ms','600000','--output-dir','pluginval-log','--validate','"build/JdNein_artefacts/Release/VST3/JD-NEIN.vst3"' -Wait -PassThru -NoNewWindow
+          $p = Start-Process -FilePath pluginval/pluginval.exe -ArgumentList '--strictness-level','8','--timeout-ms','600000','--output-dir','pluginval-log','--validate','"build/JdNein_artefacts/Release/VST3/JEIN.vst3"' -Wait -PassThru -NoNewWindow
           Get-ChildItem pluginval-log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName | Select-Object -Last 60 }
           if ($p.ExitCode -ne 0) { throw "pluginval failed ($($p.ExitCode))" }
 
@@ -106,18 +106,18 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Linux.zip
           unzip -q pluginval.zip
-          xvfb-run -a ./pluginval --strictness-level 8 --timeout-ms 600000 --validate "build/JdNein_artefacts/Release/VST3/JD-NEIN.vst3"
+          xvfb-run -a ./pluginval --strictness-level 8 --timeout-ms 600000 --validate "build/JdNein_artefacts/Release/VST3/JEIN.vst3"
 
       - name: package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $a = "build/JdNein_artefacts/Release"
-          $o = "JDNEIN-Windows"
+          $o = "JEIN-Windows"
           New-Item -ItemType Directory -Force $o | Out-Null
-          Copy-Item -Recurse "$a/VST3/JD-NEIN.vst3" $o/
+          Copy-Item -Recurse "$a/VST3/JEIN.vst3" $o/
           Copy-Item README.md $o/
-          Compress-Archive -Path $o -DestinationPath JDNEIN-Windows.zip
+          Compress-Archive -Path $o -DestinationPath JEIN-Windows.zip
 
       - name: auval (macOS)
         if: runner.os == 'macOS'
@@ -125,7 +125,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R "build/JdNein_artefacts/Release/AU/JD-NEIN.component" ~/Library/Audio/Plug-Ins/Components/
+          cp -R "build/JdNein_artefacts/Release/AU/JEIN.component" ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
           auval -v aumu JdNn Swtd
 
@@ -134,11 +134,11 @@ jobs:
         shell: bash
         run: |
           a="build/JdNein_artefacts/Release"
-          o=JDNEIN-macOS
+          o=JEIN-macOS
           mkdir -p $o
-          cp -R "$a/VST3/JD-NEIN.vst3" "$a/AU/JD-NEIN.component" "$a/Standalone/JD-NEIN.app" $o/
+          cp -R "$a/VST3/JEIN.vst3" "$a/AU/JEIN.component" "$a/Standalone/JEIN.app" $o/
           for b in $o/*.vst3 $o/*.component $o/*.app; do codesign --force --deep -s - "$b"; done
-          lipo -info "$o/JD-NEIN.vst3/Contents/MacOS/JD-NEIN"
+          lipo -info "$o/JEIN.vst3/Contents/MacOS/JEIN"
           cp README.md $o/
           ditto -c -k --sequesterRsrc --keepParent $o $o.zip
           # the installer: VST3, AU and app in their folders, no xattr step (packaging/macos/build_pkg.sh)
@@ -149,25 +149,25 @@ jobs:
         shell: bash
         run: |
           a="build/JdNein_artefacts/Release"
-          o=JDNEIN-Linux
+          o=JEIN-Linux
           mkdir -p $o
-          cp -R "$a/VST3/JD-NEIN.vst3" "$a/LV2/JD-NEIN.lv2" "$a/Standalone/JD-NEIN" $o/
+          cp -R "$a/VST3/JEIN.vst3" "$a/LV2/JEIN.lv2" "$a/Standalone/JEIN" $o/
           cp README.md $o/
           tar czf $o.tar.gz $o
 
       - uses: actions/upload-artifact@v4
         with:
-          name: JDNEIN-${{ matrix.name }}
+          name: JEIN-${{ matrix.name }}
           path: |
-            JDNEIN-*.zip
-            JDNEIN-*.tar.gz
-            JDNEIN-*.pkg
+            JEIN-*.zip
+            JEIN-*.tar.gz
+            JEIN-*.pkg
 
       - name: release
         if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'release' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            JDNEIN-*.zip
-            JDNEIN-*.tar.gz
-            JDNEIN-*.pkg
+            JEIN-*.zip
+            JEIN-*.tar.gz
+            JEIN-*.pkg

@@ -81,9 +81,19 @@ void JnProcessor::setupRemote()
 }
 
 
+/* the user's folder: Documents/JEIN (until 0.5 Documents/JD-NEIN - its contents come along once, the old folder left as it was) */
+static juce::File userFolder()
+{
+    auto docs = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
+    auto now = docs.getChildFile("JEIN"), old = docs.getChildFile("JD-NEIN");
+    if (!now.isDirectory() && old.isDirectory())
+        old.copyDirectoryTo(now);
+    return now;
+}
+
 static juce::File settingsFile()
 {
-    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("JD-NEIN").getChildFile("settings.xml");
+    return userFolder().getChildFile("settings.xml");
 }
 float JnProcessor::lastScale()
 {
@@ -221,7 +231,7 @@ const juce::String JnProcessor::getProgramName(int index)
 
 juce::File JnProcessor::presetFolder()
 {
-    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("JD-NEIN").getChildFile("Patches");
+    return userFolder().getChildFile("Patches");
 }
 
 void JnProcessor::loadUserPresets()
