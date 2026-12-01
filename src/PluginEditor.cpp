@@ -1340,6 +1340,7 @@ JnEditor::JnEditor(JnProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p)
     showPalette(proc.paletteShown.load());
     addAndMakeVisible(help);
     help.place(0.195f, -0.181f, 0.012f);
+    swtd::fitToScreen(*this);   /* never larger than the screen it opens on */
     tips.setFinder([this](juce::Component &c, juce::Point<int> pt) -> swtd::Found {
         juce::ignoreUnused(c, pt);
         swtd::Found f;
