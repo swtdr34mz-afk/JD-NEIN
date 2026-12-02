@@ -8,6 +8,8 @@ Discord post follow.
 
 ## Unreleased
 
+- Section zoom can now be switched off: "?" menu, "Section zoom" (on by default, one setting for all swtdr34mz plugins).
+
 ## 0.7.2
 - Fix: the window opens at the size you left it at again. The screen check from the last update shrank it too eagerly; now it only steps in when the window really would not fit on your screen. (Thanks Mywpmusic for the report!)
 

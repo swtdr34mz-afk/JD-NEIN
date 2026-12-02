@@ -1338,6 +1338,7 @@ JnEditor::JnEditor(JnProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p)
     setResizable(true, true);
     panel.onPalette = [this] { showPalette(! proc.paletteShown.load()); };
     showPalette(proc.paletteShown.load());
+    help.withZoom();
     addAndMakeVisible(help);
     help.place(0.195f, -0.181f, 0.012f);
     swtd::fitToScreen(*this);   /* never larger than the screen it opens on */
