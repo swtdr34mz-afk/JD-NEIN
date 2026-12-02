@@ -15,6 +15,8 @@
 #include <memory>
 #include <vector>
 
+#include "SwtdHelp.h"   /* (the ? menu's switch: Section zoom on / off) */
+
 namespace szoom
 {
 /* a section: its area and where its name is (the click), both in the panel's own coordinates */
@@ -104,7 +106,7 @@ public:
     }
     void paint(juce::Graphics &g) override
     {
-        if (!hover)   /* (the panel as it is: the magnifier only under the mouse) */
+        if (!hover || !swtd::HelpSettings::zoom())   /* (the panel as it is: the magnifier only under the mouse) */
             return;
         auto b = getLocalBounds().toFloat();
         float d = juce::jmin(b.getHeight() * 0.62f, 11.0f);
@@ -115,7 +117,12 @@ public:
         auto h0 = ring.getCentre() + juce::Point<float>(ring.getWidth() * 0.36f, ring.getWidth() * 0.36f);
         g.drawLine(h0.x, h0.y, h0.x + d * 0.3f, h0.y + d * 0.3f, juce::jmax(1.6f, d * 0.18f));
     }
-    void mouseEnter(const juce::MouseEvent &) override { hover = true; repaint(); }
+    void mouseEnter(const juce::MouseEvent &) override
+    {
+        hover = true;   /* (switched off in the ? menu: no hand, no magnifier, no zoom) */
+        setMouseCursor(swtd::HelpSettings::zoom() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        repaint();
+    }
     void mouseExit(const juce::MouseEvent &) override { hover = false; repaint(); }
     void mouseDown(const juce::MouseEvent &e) override;
 
@@ -335,7 +342,7 @@ public:
 
 inline void Tab::mouseDown(const juce::MouseEvent &e)
 {
-    if (!e.mods.isPopupMenu())
+    if (!e.mods.isPopupMenu() && swtd::HelpSettings::zoom())
         driver.zoomTo(index);
 }
 inline void Shade::mouseDown(const juce::MouseEvent &) { driver.zoomTo(-1); }
