@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- The display is sharper: every dot the same size with the same gap, at any window size and on any screen - no more uneven or merged dots, the highlighted labels crisp again.
 
 ## 0.7.3
 - Section zoom can now be switched off: "?" menu, "Section zoom" (on by default, one setting for all swtdr34mz plugins).
