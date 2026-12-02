@@ -8,6 +8,7 @@ Discord post follow.
 
 ## Unreleased
 
+## 0.7.3
 - Section zoom can now be switched off: "?" menu, "Section zoom" (on by default, one setting for all swtdr34mz plugins).
 
 ## 0.7.2
