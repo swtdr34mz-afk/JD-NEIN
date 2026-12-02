@@ -137,8 +137,6 @@ public:
 private:
     Panel &panel;
     uint8_t fb[DH][DW] = {}, shownFb[DH][DW] = {};
-    juce::Image dots;
-    int PW = DW * 4, PH = DH * 4;            /* the dots image's size: exactly the screen's pixels under the window */
     int dragRow = -1, dragParam = -1;
     float dragStart = 0, dragV = 0;
     void clear();

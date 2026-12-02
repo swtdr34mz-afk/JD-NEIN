@@ -411,52 +411,41 @@ void Lcd::compose()
 bool Lcd::refresh()
 {
     compose();
-    if (memcmp(fb, shownFb, sizeof fb) == 0 && dots.isValid()) return false;
+    if (memcmp(fb, shownFb, sizeof fb) == 0) return false;
     memcpy(shownFb, fb, sizeof fb);
-    /* the dots, drawn at exactly the screen's pixels (no scaling afterwards, so the print stays sharp): each dot a
-       square and, when there is room, a gap a fifth its size; the unlit ones faintly there (as on a real LCD). At
-       small sizes (about 2 pixels a dot, a 1080p screen) the gaps go and the dots touch, like a crisp pixel font. */
-    if (!dots.isValid() || dots.getWidth() != PW || dots.getHeight() != PH) dots = juce::Image(juce::Image::ARGB, PW, PH, true);
-    const float cell = (float)PW / (float)DW;
-    const int gapW = cell >= 3.5f ? juce::jmax(1, (int)std::lround(cell / 5.0f)) : 0;
-    juce::Image::BitmapData bd(dots, juce::Image::BitmapData::writeOnly);
-    const juce::PixelARGB on(236, 18, 26, 8), ghost(cell >= 3.5f ? 20 : 12, 10, 30, 0), gap(0, 0, 0, 0);
-    juce::PixelARGB onP = on, ghP = ghost;
-    onP.premultiply(); ghP.premultiply();
-    for (int y = 0; y < DH; y++) {
-        const int y0 = y * PH / DH, y1 = (y + 1) * PH / DH;
-        for (int x = 0; x < DW; x++) {
-            const int x0 = x * PW / DW, x1 = (x + 1) * PW / DW;
-            const bool lit = fb[y][x] != 0;
-            for (int j = y0; j < y1; j++)
-                for (int i = x0; i < x1; i++) {
-                    auto *px = (juce::PixelARGB *)bd.getPixelPointer(i, j);
-                    *px = (i >= x1 - gapW || j >= y1 - gapW) ? gap : lit ? onP : ghP;
-                }
-        }
-    }
     return true;
 }
 
 void Lcd::paint(juce::Graphics &g)
 {
+    refresh();                               /* (what it shows now, also when painted before the timer came by) */
     auto r = getLocalBounds().toFloat();
     jn_art::lcdBackground(g, r);
     auto in = r.reduced(10.0f, 8.0f);
-    const float phys = g.getInternalContext().getPhysicalPixelScaleFactor();
-    const int pw = juce::jmax(DW, (int)std::lround(in.getWidth() * phys)), ph = juce::jmax(DH, (int)std::lround(in.getHeight() * phys));
-    if (pw != PW || ph != PH) { PW = pw; PH = ph; dots = {}; memset(shownFb, 0xff, sizeof shownFb); }
-    if (!dots.isValid()) refresh();
-    /* one image pixel a screen pixel: no smoothing, which would blur the dots */
-    g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
-    const auto place = [&](float dx, float dy) {
-        return juce::AffineTransform::scale(in.getWidth() / (float)PW, in.getHeight() / (float)PH).translated(in.getX() + dx, in.getY() + dy);
-    };
-    /* the dots' shadow on the backlight behind them (the liquid crystal sits a hair above it) */
-    g.setOpacity(0.18f);
-    g.drawImageTransformed(dots, place(0.9f, 1.2f));
-    g.setOpacity(1.0f);
-    g.drawImageTransformed(dots, place(0.0f, 0.0f));
+    /* the dots as rectangles at their exact places (not an image scaled afterwards): every dot the same size, the
+       same gap, sharp at any zoom and on any screen - no dots merged or cut short. The unlit ones faintly there, as
+       on a real LCD; under the lit ones their soft shadow on the backlight (the crystal sits a hair above it). */
+    const float cw = in.getWidth() / (float)DW, ch = in.getHeight() / (float)DH;
+    const float gap = juce::jmax(0.14f, cw * 0.17f);
+    juce::RectangleList<float> lit, dim;
+    lit.ensureStorageAllocated(DW * DH / 3);
+    dim.ensureStorageAllocated(DW * DH);
+    for (int y = 0; y < DH; y++)
+        for (int x = 0; x < DW; x++) {
+            juce::Rectangle<float> d(in.getX() + (float)x * cw, in.getY() + (float)y * ch, cw - gap, ch - gap);
+            (fb[y][x] ? lit : dim).addWithoutMerging(d);
+        }
+    g.setColour(juce::Colour(0x14100a00));
+    g.fillRectList(dim);
+    const float sh = juce::jmax(0.6f, cw * 0.22f);
+    g.setColour(juce::Colour(0x2e120800));
+    {
+        auto shadow = lit;
+        shadow.offsetAll(sh * 0.8f, sh);
+        g.fillRectList(shadow);
+    }
+    g.setColour(juce::Colour(0xec1a1208));
+    g.fillRectList(lit);
     jn_art::lcdGlass(g, r, panel.lamp);
 }
 
