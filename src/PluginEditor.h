@@ -162,6 +162,7 @@ public:
     ~Panel() override;
     void paint(juce::Graphics &) override;
     void touched(int index);
+    swtd::ParamWatch watch;  /* (controller and automation moves show in the display too) */
     std::vector<szoom::Section> zoomSections() const;   /* (the section zoom: the palette's sections) */
     std::function<void()> onPalette;         /* the PALETTE button: the editor shows or hides the palette */
     JnProcessor &proc;

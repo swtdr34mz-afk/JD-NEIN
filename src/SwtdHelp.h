@@ -19,6 +19,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <functional>
+#include <vector>
 
 namespace swtd {
 
@@ -279,5 +280,29 @@ inline void fitToScreen(juce::Component &ed)
             fit(*sp, juce::Desktop::getInstance().getDisplays().getDisplayForRect(sp->getScreenBounds()));
     });
 }
+
+/* ParamWatch: knobs moved outside the window - a hardware controller (MIDI learn), host automation - show up
+ * in the plugin's display like a knob turned with the mouse. Call poll() from the editor's timer; it returns
+ * the index (in getParameters() order) of the parameter that moved by itself since the last call, else -1.
+ * Many at once is a patch change and gives -1. A move made in the window gives the same index again: harmless. */
+struct ParamWatch
+{
+    std::vector<float> seen;
+    int poll(juce::AudioProcessor &p, int maxAtOnce = 3)
+    {
+        auto &ps = p.getParameters();
+        if (seen.size() != (size_t)ps.size()) {
+            seen.resize((size_t)ps.size());
+            for (int i = 0; i < ps.size(); i++) seen[(size_t)i] = ps[i]->getValue();
+            return -1;
+        }
+        int moved = -1, count = 0;
+        for (int i = 0; i < ps.size(); i++) {
+            float v = ps[i]->getValue();
+            if (v != seen[(size_t)i]) { seen[(size_t)i] = v; moved = i; count++; }
+        }
+        return count >= 1 && count <= maxAtOnce ? moved : -1;
+    }
+};
 
 } // namespace swtd

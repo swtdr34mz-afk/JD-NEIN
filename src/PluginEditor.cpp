@@ -1299,6 +1299,7 @@ void Panel::paint(juce::Graphics &g)
 
 void Panel::timerCallback()
 {
+    if (int p = watch.poll(proc); p >= 0 && p < JN_NPARAM) touched(p);
     for (auto *c : controls) if (c->changed()) c->repaint();
     for (auto *b : buttons)
         if (b->lit) { float v = juce::jlimit(0.0f, 1.0f, b->lit()); if (std::abs(v - b->shown) > 0.02f) b->repaint(); }
