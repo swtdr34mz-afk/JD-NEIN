@@ -522,9 +522,9 @@ void lcdGlass(juce::Graphics &g, juce::Rectangle<float> r, juce::Point<float> la
     band.lineTo(x0 + r.getWidth() * 0.02f, r.getBottom());
     band.lineTo(x0 - r.getWidth() * 0.16f, r.getBottom());
     band.closeSubPath();
-    juce::ColourGradient fade(Colour(0x2affffff), x0 + r.getWidth() * 0.1f, r.getY(), Colour(0x00ffffff), x0 - r.getWidth() * 0.06f, r.getY() + r.getHeight() * 0.8f, false);
+    juce::ColourGradient fade(Colour(0x1affffff), x0 + r.getWidth() * 0.1f, r.getY(), Colour(0x00ffffff), x0 - r.getWidth() * 0.06f, r.getY() + r.getHeight() * 0.8f, false);
     g.setGradientFill(fade); g.fillPath(band);
-    juce::ColourGradient spot(Colour(0x40fffbe8), r.getRight() - r.getWidth() * 0.12f, r.getY() + 4, Colour(0x00fffbe8), r.getRight() - r.getWidth() * 0.02f, r.getY() + r.getHeight() * 0.35f, true);
+    juce::ColourGradient spot(Colour(0x2cfffbe8), r.getRight() - r.getWidth() * 0.12f, r.getY() + 4, Colour(0x00fffbe8), r.getRight() - r.getWidth() * 0.02f, r.getY() + r.getHeight() * 0.35f, true);
     g.setGradientFill(spot); g.fillRect(r);
     /* fine dust on the glass */
     Rng rn(0x1CDu);

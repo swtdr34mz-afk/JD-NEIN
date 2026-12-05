@@ -426,22 +426,38 @@ void Lcd::paint(juce::Graphics &g)
        same gap, sharp at any zoom and on any screen - no dots merged or cut short. The unlit ones faintly there, as
        on a real LCD; under the lit ones their soft shadow on the backlight (the crystal sits a hair above it). */
     const float cw = in.getWidth() / (float)DW, ch = in.getHeight() / (float)DH;
-    const float gap = juce::jmax(0.14f, cw * 0.17f);
+    /* every dot edge snapped to a whole screen pixel: at small sizes (and at 125 / 150 % Windows scaling) a dot is
+       only 2 - 3 pixels, and dots at fractional places came out uneven and smeared - the letters fell apart. Below
+       ~3.5 pixels a dot the dots touch (a crisp pixel font, no grid); above it a gap of whole pixels, as before. */
+    const float phys = juce::jmax(0.25f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    const float ts = juce::jmax(0.01f, juce::Component::getApproximateScaleFactorForComponent(this));
+    const auto o = localPointToGlobal(juce::Point<float>()) * (phys / ts);
+    auto sx = [&](float v) { return ((float)std::round(o.x + v * phys) - o.x) / phys; };
+    auto sy = [&](float v) { return ((float)std::round(o.y + v * phys) - o.y) / phys; };
+    const float pitch = juce::jmin(cw, ch) * phys;
+    const bool grid = pitch >= 3.5f;
+    const float gap = grid ? juce::jmax(1.0f, std::round(pitch * 0.17f)) / phys : 0.0f;
+    float xs[DW + 1], ys[DH + 1];
+    for (int x = 0; x <= DW; x++) xs[x] = sx(in.getX() + (float)x * cw);
+    for (int y = 0; y <= DH; y++) ys[y] = sy(in.getY() + (float)y * ch);
     juce::RectangleList<float> lit, dim;
     lit.ensureStorageAllocated(DW * DH / 3);
     dim.ensureStorageAllocated(DW * DH);
     for (int y = 0; y < DH; y++)
         for (int x = 0; x < DW; x++) {
-            juce::Rectangle<float> d(in.getX() + (float)x * cw, in.getY() + (float)y * ch, cw - gap, ch - gap);
-            (fb[y][x] ? lit : dim).addWithoutMerging(d);
+            juce::Rectangle<float> d(xs[x], ys[y], juce::jmax(1.0f / phys, xs[x + 1] - xs[x] - gap),
+                                     juce::jmax(1.0f / phys, ys[y + 1] - ys[y] - gap));
+            if (fb[y][x]) lit.addWithoutMerging(d);
+            else if (grid) dim.addWithoutMerging(d);
         }
-    g.setColour(juce::Colour(0x14100a00));
-    g.fillRectList(dim);
-    const float sh = juce::jmax(0.6f, cw * 0.22f);
-    g.setColour(juce::Colour(0x2e120800));
-    {
+    if (grid) {
+        g.setColour(juce::Colour(0x14100a00));
+        g.fillRectList(dim);
+        /* the soft shadow under the lit dots, whole pixels too */
+        const float sh = juce::jmax(1.0f, std::round(pitch * 0.22f)) / phys;
+        g.setColour(juce::Colour(0x2e120800));
         auto shadow = lit;
-        shadow.offsetAll(sh * 0.8f, sh);
+        shadow.offsetAll(sh, sh);
         g.fillRectList(shadow);
     }
     g.setColour(juce::Colour(0xec1a1208));
