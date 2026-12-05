@@ -888,7 +888,8 @@ static inline float blep(float t, float dt)
 /* a band-pass of noise (the state-variable filter's band output) */
 static inline float band(float *c1, float *c2, float g, float k, float x)
 {
-    float v1 = (*c1 + g * (x - *c2 - k * *c1)) / (1 + g * (g + k));
+    float v1 = (*c1 + g * (x - *c2)) / (1 + g * (g + k));          /* (the state-variable form: stable at any g - the
+                                                                    * old '- k * c1' made it ring up near the top and turn to NaN) */
     float v2 = *c2 + g * v1;
     *c1 = 2 * v1 - *c1; *c2 = 2 * v2 - *c2;
     return v1;

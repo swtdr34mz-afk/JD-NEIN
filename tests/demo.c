@@ -366,6 +366,24 @@ int main(int argc, char **argv)
         check(fabsf(jn_get(u, TP(0, TP_CUTOFF)) - 0.4f) < 1e-6f, "the CUTOFF slider stays where it is");
         jn_free(u);
     }
+    printf("the parameters fuzzed (as a host's validator does)\n");
+    {
+        /* every parameter at random values, notes on and off: never a NaN or an infinity in the output */
+        srand(1);
+        int bad = 0;
+        for (int run = 0; run < 40 && !bad; run++) {
+            jn_t *u = jn_new(run & 1 ? 44100 : SR);
+            for (int b = 0; b < 400 && !bad; b++) {
+                for (int k = 0; k < 20; k++) { int p = rand() % JN_NPARAM; jn_param(u, p, (rand() / (float)RAND_MAX) * jn_param_max(p)); }
+                if (b % 7 == 0) jn_note_on(u, 30 + rand() % 60, (rand() % 100) / 100.0f);
+                if (b % 11 == 0) jn_note_off(u, 30 + rand() % 60);
+                jn_render(u, l, r, 1024);
+                for (int i = 0; i < 1024; i++) if (!isfinite(l[i]) || !isfinite(r[i])) { bad = 1; break; }
+            }
+            jn_free(u);
+        }
+        check(!bad, "no NaN or infinity, whatever the settings");
+    }
     printf(fails ? "\n%d FAILED\n" : "\nall ok\n", fails);
     free(l); free(r);
     return fails ? 1 : 0;

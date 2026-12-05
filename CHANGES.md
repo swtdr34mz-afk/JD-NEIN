@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- Fixed a rare total dropout: the breath and attack noise could ring up at some settings and silence the plugin.
 - No more crackle from the effects: turning DELAY, REVERB, CHORUS and the other effect knobs glides smoothly, switching an effect on or off fades it in 10 ms, and a switched-on effect no longer plays old leftovers.
 - The delay's feedback saturates round instead of cutting hard - no crackle carried along on every repeat.
 - Turning CUTOFF, RESONANCE, LEVEL or PAN from a controller glides smoothly (no zipper); a resonant filter sweep crackles less.
