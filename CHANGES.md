@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+
+## 0.7.8
 - No more click when you change WG WAVEFORM while you play: the tone fades over to the new wave in a few milliseconds.
 - Gamelan, Can, Steel Drum, Bell, Glocken, Tine, Bowed Glass and the other loud waves no longer crackle: they overdrove the filter, now they play clean at the level of the other waves.
 
