@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- The display is sharp at every window size and at 125 / 150 % Windows scaling: the letters no longer break up when the plugin window is small.
 
 ## 0.7.6
 - The display now also shows what you turn on a MIDI controller (MIDI learn) or what host automation moves: name and value, just like turning a knob with the mouse.
