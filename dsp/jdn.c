@@ -141,6 +141,8 @@ struct jn {
     voice_t v[JN_NVOICE];
     unsigned age;
     float bend, mod, after, expr, breath, foot, bright;
+    float ps[JN_NPARAM];                         /* the sliders as the sound follows them: a knob turned glides (no steps) */
+    float bright_s, g_last, out_last;           /* (CC 74 and the levels, glided the same way) */
     int sustain;
     int stack[16], nstack;
     float last_note;
@@ -179,19 +181,23 @@ static void hb_design(void)
 }
 
 static void wave_peaks(void);
+static signed char glides[JN_NPARAM];          /* (the sliders that glide: params_glide) */
+static void glides_build(void);
 /* ---------------------------------------------------------------------------------- setup --- */
 jn_t *jn_new(float sr)
 {
     jn_waves_build();
     wave_peaks();
+    glides_build();
     hb_design();
     jn_t *u = (jn_t *)calloc(1, sizeof(jn_t));
     u->sr = sr > 8000 ? sr : 44100;
     u->vsr = u->sr * 2.0f;
     u->fx = fx_new(u->sr);
     u->rng = 0x2545F491u;
-    for (int i = 0; i < JN_NPARAM; i++) u->p[i] = jn_param_info(i)->def;
-    u->bright = 0.5f;
+    for (int i = 0; i < JN_NPARAM; i++) u->p[i] = u->ps[i] = jn_param_info(i)->def;
+    u->bright = u->bright_s = 0.5f;
+    u->g_last = u->out_last = -1;
     u->expr = 1.0f;
     u->last_note = -1;
     for (int i = 0; i < JN_NVOICE; i++) { u->v[i].rng = 0x9E3779B9u * (unsigned)(i + 1); u->v[i].note = -1; }
@@ -206,9 +212,31 @@ void jn_set_rate(jn_t *u, float sr)
     jn_all_off(u);
     memset(u->hb, 0, sizeof u->hb);
 }
-void jn_param(jn_t *u, int p, float v) { if (p >= 0 && p < JN_NPARAM) u->p[p] = v; }
+void jn_param(jn_t *u, int p, float v) { if (p >= 0 && p < JN_NPARAM) { u->p[p] = v; if (!glides[p]) u->ps[p] = v; } }
 float jn_get(const jn_t *u, int p) { return p >= 0 && p < JN_NPARAM ? u->p[p] : 0; }
-static inline float TPv(const jn_t *u, int t, int p) { return u->p[TP(t, p)]; }
+static inline float TPv(const jn_t *u, int t, int p) { return u->ps[TP(t, p)]; }
+
+/* the sound's sliders (cutoff, resonance, level, pan, FXM, fine tune) glide to a new value in about 15 ms: a knob or a controller (7 bits, once per host block) moved the
+ * cutoff, the level, the pan in steps - heard as a zipper and a crackle, louder through the effects. The choices and
+ * switches change at once. */
+static void params_glide(jn_t *u, float dt)
+{
+    float a = 1.0f - expf(-dt / 0.015f);
+    for (int i = 0; i < JN_NPARAM; i++)
+        if (glides[i]) u->ps[i] += (u->p[i] - u->ps[i]) * a;
+    u->bright_s += (u->bright - u->bright_s) * a;
+}
+static void glides_build(void)
+{
+    for (int i = 0; i < JN_NPARAM; i++) {
+            int t = jn_param_tone(i), q = t < 0 ? i : i - TP(t, 0);
+            int k = jn_param_info(i)->kind;
+            glides[i] = t < 0 ? (i == P_PAN || i == P_TUNE || i == P_ANALOG
+                               || ((k == PK_SLIDER || k == PK_BIPOLAR) && i >= P_EQ_LOWF && i <= P_RV_LEVEL))
+                              : (q == TP_CUTOFF || q == TP_RES || q == TP_LEVEL || q == TP_PAN || q == TP_FXM_DEPTH
+                                 || q == TP_FINE);
+    }
+}
 static inline int TPi(const jn_t *u, int t, int p) { return (int)lroundf(u->p[TP(t, p)]); }
 static inline int Pi(const jn_t *u, int p) { return (int)lroundf(u->p[p]); }
 static int wave_index(const jn_t *u, int t)
@@ -754,12 +782,12 @@ static void tone_control(jn_t *u, voice_t *v, int t, int n)
     if (s->ana_t >= 1.0f) { s->ana_t -= 1.0f; s->ana_drift = s->ana_to; s->ana_to = rnd_bi(&s->rng); }
     float ana = s->ana_drift + (s->ana_to - s->ana_drift) * s->ana_t * s->ana_t * (3 - 2 * s->ana_t);
     /* the pitch */
-    float analog = u->p[P_ANALOG];
+    float analog = u->ps[P_ANALOG];
     float drift = v->drift + (v->drift_to - v->drift) * v->drift_t;
     int pk = TPi(u, t, TP_PKF);
     float kf = JN_PKF[pk < 0 ? 0 : pk >= JN_NPKF ? JN_NPKF - 1 : pk] / 100.0f;
     float st = 60.0f + (note - 60.0f) * kf + jc_coarse(TPv(u, t, TP_COARSE)) + jc_fine(TPv(u, t, TP_FINE)) / 100.0f
-             + s->rand_ct / 100.0f + jc_tune(u->p[P_TUNE]) / 100.0f + s->scoop;
+             + s->rand_ct / 100.0f + jc_tune(u->ps[P_TUNE]) / 100.0f + s->scoop;
     if (wv->kind == WK_ANALOG) st += ana * 0.035f;
     if (TPi(u, t, TP_BENDER)) st += u->bend >= 0 ? u->bend * lroundf(u->p[P_BEND_UP] * 12.0f) : u->bend * lroundf(u->p[P_BEND_DN] * 48.0f);
     float pdepth = (float)(TPi(u, t, TP_PE_DEPTH) - 12) / 12.0f * vel_scale(jc_bip(TPv(u, t, TP_PE_VELO)), vc);
@@ -785,7 +813,7 @@ static void tone_control(jn_t *u, voice_t *v, int t, int n)
     float units = TPv(u, t, TP_CUTOFF) * 100.0f
                 + jc_kf_cut(TPv(u, t, TP_F_KF)) * (note - 60.0f) / 12.0f * 10.0f
                 + fe * jc_bip(TPv(u, t, TP_F_ENV)) * 100.0f * vel_scale(jc_bip(TPv(u, t, TP_F_VELO)), vc)
-                + c_cut + (u->bright - 0.5f) * 50.0f + analog * 1.2f * drift;
+                + c_cut + (u->bright_s - 0.5f) * 50.0f + analog * 1.2f * drift;
     for (int k = 0; k < 2; k++) units += lf[k] * (jc_bip(TPv(u, t, TP_LFO(k) + LF_TVF)) + c_fl[k]) * 30.0f;
     float fc = clampf(jc_cutoff_hz(units), 16.0f, 21000.0f);
     float res = clampf(TPv(u, t, TP_RES) + c_res, 0, 1);
@@ -813,7 +841,7 @@ static void tone_control(jn_t *u, voice_t *v, int t, int n)
     int pm = TPi(u, t, TP_PAN_MODE), pkf = TPi(u, t, TP_PAN_KF);
     static const float PKF[15] = { -100, -70, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 70, 100 };
     float pan = (pm == PM_PAN ? jc_bip(TPv(u, t, TP_PAN)) : s->pan_note)
-              + PKF[pkf < 0 ? 0 : pkf > 14 ? 14 : pkf] / 100.0f * ((float)v->note - 64.0f) / 32.0f + jc_bip(u->p[P_PAN]);
+              + PKF[pkf < 0 ? 0 : pkf > 14 ? 14 : pkf] / 100.0f * ((float)v->note - 64.0f) / 32.0f + jc_bip(u->ps[P_PAN]);
     pan = clampf(pan, -1, 1);
     s->pl = cosf((pan + 1.0f) * PI * 0.25f) * 1.4142f;
     s->pr = sinf((pan + 1.0f) * PI * 0.25f) * 1.4142f;
@@ -1017,8 +1045,8 @@ static inline float jd_clip(float x)
 {
     float a = fabsf(x);
     if (a < 1.1f) return x;
-    float y = 1.1f + (a - 1.1f) * 0.3f;
-    if (y > 1.6f) y = 1.6f;
+    /* a round knee: the bite stays, but no hard corner at 1.6 - that corner crackled when a resonant filter was swept */
+    float y = 1.1f + 0.5f * tanhf((a - 1.1f) * 2.0f);
     return x < 0 ? -y : y;
 }
 static inline float tvf(tone_t *s, int mode, float g, float x)
@@ -1142,6 +1170,7 @@ static void render_voices(jn_t *u, float *l, float *r, int n)
     while (pos < n) {
         int m = n - pos < CR ? n - pos : CR;
         float dt = (float)m / u->vsr;
+        params_glide(u, dt);
         for (int t = 0; t < JN_NTONE; t++)
             for (int k = 0; k < 2; k++) {
                 float rate = jc_lfo(TPv(u, t, TP_LFO(k) + LF_RATE));
@@ -1181,12 +1210,12 @@ static void fx_setup(jn_t *u)
 {
     fx_params_t *p = &u->fxp;
     float P[JN_NPARAM];
-    memcpy(P, u->p, sizeof P);
+    memcpy(P, u->ps, sizeof P);                                   /* (the sliders as they glide) */
     static const int DST[NFXD] = { P_FX_BAL, P_DS_DRIVE, P_PH_MANUAL, P_PH_RATE, P_PH_DEPTH, P_PH_RES, P_PH_MIX,
                                    P_EH_MIX, P_CH_RATE, P_CH_FB, P_CH_LEVEL, P_DL_FB, P_DL_CLVL, P_RV_TIME, P_RV_LEVEL };
     for (int c = 0; c < 2; c++) {
         int src = Pi(u, c ? P_FXC2_SRC : P_FXC1_SRC), dst = Pi(u, c ? P_FXC2_DST : P_FXC1_DST);
-        float a = jc_bip(u->p[c ? P_FXC2_AMT : P_FXC1_AMT]);
+        float a = jc_bip(u->ps[c ? P_FXC2_AMT : P_FXC1_AMT]);
         if (dst < 0 || dst >= NFXD || fabsf(a) < 0.01f) continue;
         int q = DST[dst];
         P[q] = clampf(P[q] + a * ctl_src(u, src), 0, 1);
@@ -1251,18 +1280,21 @@ void jn_render(jn_t *u, float *l, float *r, int n)
         done += m;
     }
     float lv = u->p[P_LEVEL];
-    float g = 0.32f * lv * lv * 1.5625f;
-    for (int i = 0; i < n; i++) { l[i] *= g; r[i] *= g; }
+    float g = 0.32f * lv * lv * 1.5625f * 0.7f, g0 = u->g_last >= 0 ? u->g_last : g, inv = n > 0 ? 1.0f / (float)n : 0;
+    for (int i = 0; i < n; i++) { float gi = g0 + (g - g0) * (float)(i + 1) * inv; l[i] *= gi; r[i] *= gi; }
+    u->g_last = g;
     fx_setup(u);
     fx_process(u->fx, &u->fxp, l, r, n);
     float vol = u->p[P_VOLUME];
-    float out = vol * vol * 1.8f, pk = 0;
+    float out = vol * vol * 1.8f, pk = 0, o0 = u->out_last >= 0 ? u->out_last : out;
     for (int i = 0; i < n; i++) {
-        l[i] *= out; r[i] *= out;
+        float oi = o0 + (out - o0) * (float)(i + 1) * inv;
+        l[i] *= oi; r[i] *= oi;
         float a = fabsf(l[i]) > fabsf(r[i]) ? fabsf(l[i]) : fabsf(r[i]);
         if (a > pk) pk = a;
     }
     u->level = pk > u->level ? pk : u->level * 0.9f;
+    u->out_last = out;
 }
 
 /* ------------------------------------------------------------------------------ for the panel --- */

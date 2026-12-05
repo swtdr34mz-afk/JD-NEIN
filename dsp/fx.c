@@ -91,6 +91,7 @@ static const float ER_G[8] = { 0.9f, -0.75f, 0.65f, 0.55f, -0.45f, 0.38f, -0.3f,
 
 /* ---------------------------------------------------------------------------- the whole --- */
 struct fx {
+    float fxg[7];                        /* each effect's fade in and out (A: DS PH SP EH, B: CH DL RV) */
     float sr;
     bq_t eq[3];
     float last_eq[7];
@@ -306,8 +307,8 @@ static void delay_tick(fx_t *f, const fx_params_t *p, float *l, float *r)
     f->dl_lp += (c - f->dl_lp) * 0.35f;
     f->dl_hp += (f->dl_lp - f->dl_hp) * 0.004f;
     float fb = (f->dl_lp - f->dl_hp) * p->dl_fb;
-    fb = fb > 2.0f ? 2.0f : fb < -2.0f ? -2.0f : fb;
-    f->dl_buf[f->dl_w] = 0.5f * (*l + *r) + fb;
+    fb = 2.0f * tanhf(fb * 0.5f);                                  /* (round, not cut: a cut corner crackled on every repeat) */
+    f->dl_buf[f->dl_w] = 0.5f * (*l + *r) * f->fxg[5] + fb;      /* (switched on: the input fades in - no cut-in heard again later) */
     if (++f->dl_w >= f->dl_len) f->dl_w = 0;
     *l += p->dl_lvl[1] * tl + p->dl_lvl[0] * 0.7071f * c;
     *r += p->dl_lvl[2] * tr + p->dl_lvl[0] * 0.7071f * c;
@@ -389,6 +390,18 @@ static void reverb_tick(fx_t *f, const fx_params_t *p, float *l, float *r)
     *r += p->rv_level * (wr * tail + err * er);
 }
 
+/* an effect faded out: its memory emptied (CH, DL, RV; the others hold next to nothing) */
+static void fx_empty(fx_t *f, int e)
+{
+    if (e == 4) { for (int c = 0; c < 2; c++) { memset(f->ch_buf[c], 0, sizeof(float) * (size_t)f->ch_len); f->ch_fbz[c] = 0; f->ch_lp[c] = 0; } }
+    else if (e == 5) { memset(f->dl_buf, 0, sizeof(float) * (size_t)f->dl_len); f->dl_lp = 0; f->dl_hp = 0; }
+    else if (e == 6) {
+        for (int i = 0; i < RV_N; i++) { memset(f->rv.line[i], 0, sizeof(float) * (size_t)f->rv.cap[i]); f->rv.lp[i] = 0; }
+        memset(f->rv.pre, 0, sizeof(float) * (size_t)f->rv.pre_len);
+        for (int i = 0; i < 4; i++) memset(f->rv.ap[i], 0, sizeof(float) * (size_t)f->rv.ap_len[i]);
+    }
+}
+
 void fx_process(fx_t *f, const fx_params_t *p, float *l, float *r, int n)
 {
     float sr = f->sr;
@@ -424,6 +437,18 @@ void fx_process(fx_t *f, const fx_params_t *p, float *l, float *r, int n)
         for (int i = 0; i < RV_N; i++) { memset(f->rv.line[i], 0, sizeof(float) * (size_t)f->rv.cap[i]); f->rv.lp[i] = 0; }
         f->last_rv_type = p->rv_type;
     }
+    /* an effect switched on or off fades in 10 ms instead of jumping in or cutting its tail; once faded out its memory
+     * is emptied, so switched on again it does not play what it held from before */
+    fx_params_t pp = *p;
+    int ons[7] = { p->ds_on, p->ph_on, p->sp_on, p->eh_on, p->ch_on, p->dl_on, p->rv_on };
+    float gstep = 1.0f / (0.01f * sr);
+    {
+        int run[7];
+        for (int e = 0; e < 7; e++) run[e] = ons[e] || f->fxg[e] > 0;
+        pp.ds_on = run[0]; pp.ph_on = run[1]; pp.sp_on = run[2]; pp.eh_on = run[3];
+        pp.ch_on = run[4]; pp.dl_on = run[5]; pp.rv_on = run[6];
+    }
+    p = &pp;
     const uint8_t *seq = JN_ASEQ[p->a_seq < 0 ? 0 : p->a_seq >= JN_NASEQ ? JN_NASEQ - 1 : p->a_seq];
     const int *bseq = BSEQ[p->b_seq < 0 ? 0 : p->b_seq >= JN_NBSEQ ? JN_NBSEQ - 1 : p->b_seq];
     /* the balance: up to the middle each side at full, then the other side gives way */
@@ -433,14 +458,28 @@ void fx_process(fx_t *f, const fx_params_t *p, float *l, float *r, int n)
         if (eq_on) {
             for (int b = 0; b < 3; b++) { L = bq_run(&f->eq[b], 0, L); R = bq_run(&f->eq[b], 1, R); }
         }
-        for (int k = 0; k < 4; k++) effect_a(f, p, seq[k], &L, &R);
+        for (int e = 0; e < 7; e++) {
+            if (ons[e]) { if (f->fxg[e] < 1) { f->fxg[e] += gstep; if (f->fxg[e] > 1) f->fxg[e] = 1; } }
+            else if (f->fxg[e] > 0) { f->fxg[e] -= gstep; if (f->fxg[e] <= 0) { f->fxg[e] = 0; fx_empty(f, e); } }
+        }
+        for (int k = 0; k < 4; k++) {
+            int e = seq[k];
+            float pl = L, pr = R;
+            effect_a(f, p, e, &L, &R);
+            if (f->fxg[e] < 1) { L = pl + (L - pl) * f->fxg[e]; R = pr + (R - pr) * f->fxg[e]; }
+        }
         float AL = L, AR = R;
         for (int k = 0; k < 3; k++)
+        {
+            int e = 4 + (bseq[k] < 2 ? bseq[k] : 2);
+            float pl = L, pr = R;
             switch (bseq[k]) {
             case 0: if (p->ch_on) chorus_tick(f, p, &L, &R); break;
             case 1: if (p->dl_on) delay_tick(f, p, &L, &R); break;
             default: if (p->rv_on) reverb_tick(f, p, &L, &R); break;
             }
+            if (f->fxg[e] < 1) { L = pl + (L - pl) * f->fxg[e]; R = pr + (R - pr) * f->fxg[e]; }
+        }
         L = AL * ga + (L - AL) * gb;
         R = AR * ga + (R - AR) * gb;
         /* the output stage: the converters' warmth, and their headroom (a soft knee near full scale) */
