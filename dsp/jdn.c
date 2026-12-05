@@ -115,6 +115,10 @@ typedef struct {
     float ks_lp, ks_hp, ks_gl, ks_damp;          /* the plucked string: its loss filter */
     int ks_w;
     float last;                                  /* the last sample (FXM) */
+    int wcur;                                    /* the wave it plays (a new WAVEFORM: faded over to, not jumped to) */
+    float wgain;                                 /* (that fade: down, the switch, up again) */
+    float hr, ihr;                               /* the filter's headroom: a loud wave in at hr, out at 1/hr */
+    float mnorm;                                 /* MODAL: its partials' sum brought to the other waves' level */
     float meter;
     float ks[KS_MAX];
 } tone_t;
@@ -174,10 +178,12 @@ static void hb_design(void)
     hb_ready = 1;
 }
 
+static void wave_peaks(void);
 /* ---------------------------------------------------------------------------------- setup --- */
 jn_t *jn_new(float sr)
 {
     jn_waves_build();
+    wave_peaks();
     hb_design();
     jn_t *u = (jn_t *)calloc(1, sizeof(jn_t));
     u->sr = sr > 8000 ? sr : 44100;
@@ -205,10 +211,51 @@ float jn_get(const jn_t *u, int p) { return p >= 0 && p < JN_NPARAM ? u->p[p] : 
 static inline float TPv(const jn_t *u, int t, int p) { return u->p[TP(t, p)]; }
 static inline int TPi(const jn_t *u, int t, int p) { return (int)lroundf(u->p[TP(t, p)]); }
 static inline int Pi(const jn_t *u, int p) { return (int)lroundf(u->p[p]); }
-static const jn_wave_t *wave_of(const jn_t *u, int t)
+static int wave_index(const jn_t *u, int t)
 {
     int w = TPi(u, t, TP_WAVE);
-    return &JN_WAVES[w < 0 ? 0 : w >= JN_NWAVE ? JN_NWAVE - 1 : w];
+    return w < 0 ? 0 : w >= JN_NWAVE ? JN_NWAVE - 1 : w;
+}
+static const jn_wave_t *wave_of(const jn_t *u, int t) { return &JN_WAVES[wave_index(u, t)]; }
+static inline const jn_wave_t *wave_cur(const tone_t *s) { return &JN_WAVES[s->wcur]; }
+
+/* the waves' loudest: a table's peak (an ensemble's voices adding up), so the filter is not overdriven by the wave
+ * alone - a bell, an organ or a fat ensemble came in far over 1 and the TVF's clip turned them into a crackle */
+#define WMAX 128
+static float WPEAK[WMAX];
+static void wave_peaks(void)
+{
+    for (int i = 0; i < JN_NWAVE && i < WMAX; i++) {
+        const jn_wave_t *w = &JN_WAVES[i];
+        float pk = 1.0f;
+        if (w->kind == WK_TABLE) {
+            pk = 0;
+            for (int l = 0; l < WT_LEVELS; l++) {
+                const float *tb = jn_table(w->spec, l);
+                for (int j = 0; j < WT_LEN; j++) if (fabsf(tb[j]) > pk) pk = fabsf(tb[j]);
+            }
+            if (w->voices > 1) pk *= 0.85f * sqrtf((float)(w->voices > NENS ? NENS : w->voices)) * 1.1f;
+            pk += w->breath * 0.6f;
+        }
+        WPEAK[i] = pk;
+    }
+}
+/* the tone's headroom for its wave (MODAL: its partials, as struck); the filter's state kept at the same level */
+static void tone_headroom(tone_t *s)
+{
+    const jn_wave_t *w = wave_cur(s);
+    float pk = s->wcur < WMAX ? WPEAK[s->wcur] : 1.0f;
+    if (w->kind == WK_MODAL) {
+        float sum = 0;
+        for (int k = 0; k < s->nmp; k++) sum += s->ma[k];
+        float m = sum * 0.8f * 0.9f;
+        s->mnorm = m > 1.25f ? 1.25f / m : 1.0f;
+        pk = m * s->mnorm;
+    }
+    float hr = pk > 0.95f ? 0.95f / pk : 1.0f, old = s->hr > 0 ? s->hr : 1.0f;
+    float r = hr / old;
+    s->ic1 *= r; s->ic2 *= r; s->jc1 *= r; s->jc2 *= r;
+    s->hr = hr; s->ihr = 1.0f / hr;
 }
 
 /* the velocity curves 1 .. 7 (from soft to hard; 4 straight) */
@@ -298,7 +345,9 @@ static void ks_excite(tone_t *s, const jn_wave_t *w, float hz, float vsr, float 
 /* the wave's own beginning: its attack, its partials, its string */
 static void wave_start(jn_t *u, voice_t *v, int t, tone_t *s, float note)
 {
-    const jn_wave_t *w = wave_of(u, t);
+    s->wcur = wave_index(u, t);
+    s->wgain = 1.0f;
+    const jn_wave_t *w = wave_cur(s);
     const attack_t *a = &ATTACKS[w->attack < NAT ? w->attack : 0];
     s->os_env = 1.0f; s->os_res1 = s->os_res2 = 0;
     s->fm1 = 1.0f; s->fm2 = 1.0f;
@@ -322,6 +371,17 @@ static void wave_start(jn_t *u, voice_t *v, int t, tone_t *s, float note)
             s->md[k] = expf(-1.0f / ((d > 0.003f ? d : 0.003f) * u->vsr));
         }
     }
+    tone_headroom(s);
+}
+
+/* a new WAVEFORM while the tone sounds: at the bottom of its fade the wave changes (a struck or plucked wave struck
+ * again, as it must be to sound at all; the others go on from where they are) */
+static void wave_switch(jn_t *u, voice_t *v, int t, tone_t *s)
+{
+    const jn_wave_t *w = wave_of(u, t);
+    if (w->kind == WK_MODAL || w->kind == WK_PLUCK) wave_start(u, v, t, s, (float)v->note);
+    else { s->wcur = wave_index(u, t); tone_headroom(s); }
+    s->wgain = 0;
 }
 
 static void tone_fire(jn_t *u, voice_t *v, int t, int was)
@@ -634,7 +694,7 @@ static void tone_control(jn_t *u, voice_t *v, int t, int n)
     tone_t *s = &v->t[t];
     float sr = u->vsr, note = v->glide;
     float T[4], L[4];
-    const jn_wave_t *wv = wave_of(u, t);
+    const jn_wave_t *wv = wave_cur(s);
     float vc = vcurve(TPi(u, t, TP_VCURVE), v->vel);
     if (s->pending) {
         s->a0 = s->a1 = 0;
@@ -855,7 +915,7 @@ static float wave_sample(tone_t *s, const jn_wave_t *w, float inc, float lv, flo
             s->me[k] *= s->md[k];
             y += sinf(TWO_PI * (s->mp[k] + pm)) * s->ma[k] * s->me[k];
         }
-        return y * 0.8f;
+        return y * 0.8f * s->mnorm;
     }
     case WK_PLUCK: {
         float len = 1.0f / (inc > 1e-5f ? inc : 1e-5f);
@@ -964,6 +1024,7 @@ static inline float jd_clip(float x)
 static inline float tvf(tone_t *s, int mode, float g, float x)
 {
     float k = s->k, bp, y;
+    x *= s->hr;
     if (mode != FM_BPF) {
         float b1, lp1 = svf(&s->jc1, &s->jc2, g, 1.414f, x, &b1);
         float in2 = mode == FM_LPF ? lp1 : x - 1.414f * b1 - lp1;
@@ -974,7 +1035,7 @@ static inline float tvf(tone_t *s, int mode, float g, float x)
         y = bp * (k < 0.5f ? 1.0f : k * 2.0f);
     }
     s->ic1 = clampf(s->ic1, -6.0f, 6.0f);
-    return jd_clip(y);
+    return jd_clip(y) * s->ihr;
 }
 
 static const float FXM_R[8] = { 1.0f, 2.0f, 3.0f, 4.0f, 1.5f, 2.5f, 5.5f, 7.9f };
@@ -983,11 +1044,11 @@ static void voice_render(jn_t *u, voice_t *v, float *L, float *R, int n)
 {
     int st_pair[2] = { Pi(u, P_STRUCT_AB), Pi(u, P_STRUCT_CD) };
     const jn_wave_t *wv[JN_NTONE];
-    int mode[JN_NTONE], slave[JN_NTONE];
+    int mode[JN_NTONE], slave[JN_NTONE], want[JN_NTONE];
     float fxd[JN_NTONE], fxr[JN_NTONE], atk[JN_NTONE];
     int master = u->p[P_SOLO] > 0.5f ? Pi(u, P_SYNC_MASTER) - 1 : -1;
     for (int t = 0; t < JN_NTONE; t++) {
-        wv[t] = wave_of(u, t); mode[t] = TPi(u, t, TP_F_MODE);
+        wv[t] = wave_cur(&v->t[t]); want[t] = wave_index(u, t); mode[t] = TPi(u, t, TP_F_MODE);
         float d = TPv(u, t, TP_FXM_DEPTH);
         fxd[t] = d * d * 0.45f;
         int c = TPi(u, t, TP_FXM_COLOR);
@@ -996,6 +1057,7 @@ static void voice_render(jn_t *u, voice_t *v, float *L, float *R, int n)
         slave[t] = master >= 0 && t != master && TPi(u, t, TP_SYNC);
     }
     float inv = 1.0f / (float)n, vsr = u->vsr;
+    float wstep = 1.0f / (0.004f * vsr);                            /* (a new wave: 4 ms down, 4 ms up) */
     for (int i = 0; i < n; i++) {
         float x = (float)i * inv;
         float fade = v->fade;
@@ -1012,6 +1074,14 @@ static void voice_render(jn_t *u, voice_t *v, float *L, float *R, int n)
             tone_t *s = &v->t[t];
             on[t] = s->on && !s->pending;
             if (!on[t]) continue;
+            if (want[t] != s->wcur) {
+                s->wgain -= wstep;
+                if (s->wgain <= 0) {
+                    wave_switch(u, v, t, s);
+                    wv[t] = wave_cur(s);
+                    atk[t] = ATTACKS[wv[t]->attack < NAT ? wv[t]->attack : 0].noise;
+                }
+            } else if (s->wgain < 1.0f) { s->wgain += wstep; if (s->wgain > 1.0f) s->wgain = 1.0f; }
             float inc = s->inc0 + (s->inc1 - s->inc0) * x;
             if (slave[t] && mwrap) s->ph = minc > 0 ? mph * inc / minc : 0;
             /* FXM: the wave's frequency moved by itself, at its colour's ratio */
@@ -1022,6 +1092,7 @@ static void voice_render(jn_t *u, voice_t *v, float *L, float *R, int n)
                 float nz = rnd_bi(&s->rng);
                 y += band(&s->atk1, &s->atk2, s->atk_g, 1.0f, nz) * atk[t] * 2.2f * s->atk_env;
             }
+            y *= s->wgain;
             s->last = y;
             w[t] = y;
             if (t == master) { mwrap = wr; mph = s->ph; minc = inc; }
