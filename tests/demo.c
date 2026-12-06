@@ -386,5 +386,19 @@ int main(int argc, char **argv)
     }
     printf(fails ? "\n%d FAILED\n" : "\nall ok\n", fails);
     free(l); free(r);
+    /* the amp envelope's RELEASE all the way up: the note still sounds a second after the key (a release cut short
+       was a bug in SUPER GEMEIN - this keeps it from coming back) */
+    {
+        jn_t *w = jn_new(SR); load(w, 0);
+        for (int t = 0; t < 4; t++) { jn_param(w, TP(t, TP_AE_LS), 1.0f); jn_param(w, TP(t, TP_AE_T4), 1.0f); }
+        static float l[SR], r[SR];
+        jn_render(w, l, r, SR / 10); jn_note_on(w, 60, 0.8f); jn_render(w, l, r, SR / 2); jn_note_off(w, 60);
+        jn_render(w, l, r, SR); jn_render(w, l, r, SR / 10);
+        double s2 = 0; for (int k = 0; k < SR / 10; k++) s2 += l[k] * l[k] + r[k] * r[k];
+        double rms = sqrt(s2 / (SR / 5));
+        char what[100]; snprintf(what, sizeof what, "TVA RELEASE at max: still %.4f rms a second after the key", rms);
+        check(rms > 0.001, what);
+        jn_free(w);
+    }
     return fails ? 1 : 0;
 }
