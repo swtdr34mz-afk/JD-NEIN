@@ -302,7 +302,7 @@ void Lcd::compose()
     clear();
     auto &P = panel.proc;
     juce::uint32 now = juce::Time::getMillisecondCounter();
-    int prog = P.getCurrentProgram();
+    int prog = P.currentPatch();
     /* a message (WRITE's answer) */
     if (panel.message.isNotEmpty() && now - panel.messageAt < 1800) {
         fill(0, 0, DW, 9); text(2, 1, "MESSAGE", true);
@@ -310,7 +310,7 @@ void Lcd::compose()
         return;
     }
     if (panel.nameEntry && panel.nameEntry->isVisible()) {
-        fill(0, 0, DW, 9); text(2, 1, "WRITE  " + patchNumber(P, P.getNumPrograms()) + "  NAME:", true);
+        fill(0, 0, DW, 9); text(2, 1, "WRITE  " + patchNumber(P, P.numPatches()) + "  NAME:", true);
         text(2, 52, "ENTER: WRITE    ESC: CANCEL");
         return;
     }
@@ -650,8 +650,8 @@ void Panel::valueStep(int steps, float fine)
 {
     if (mode == PLAY) {
         if (!steps) return;
-        int n = proc.getNumPrograms();
-        proc.setCurrentProgram(((proc.getCurrentProgram() + steps) % n + n) % n);
+        int n = proc.numPatches();
+        proc.loadPatch(((proc.currentPatch() + steps) % n + n) % n);
         lastTouched = -1;
         lcd.repaint();
         return;
@@ -709,7 +709,7 @@ void Panel::choosePatch()
     juce::PopupMenu m;
     juce::StringArray cats;
     for (int i = 0; i < JN_NPRESETS; i++) cats.addIfNotAlreadyThere(JN_PRESETS[i].category);
-    int cur = proc.getCurrentProgram();
+    int cur = proc.currentPatch();
     for (auto &c : cats) {
         juce::PopupMenu sub;
         for (int i = 0; i < JN_NPRESETS; i++)
@@ -725,7 +725,7 @@ void Panel::choosePatch()
     juce::Component::SafePointer<Panel> self(this);
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&lcd), [self](int r) {
         if (self == nullptr || r <= 0) return;
-        self->proc.setCurrentProgram(r - 1);
+        self->proc.loadPatch(r - 1);
         self->lcd.repaint();
     });
 }
@@ -756,7 +756,7 @@ void Panel::startWrite()
     }
     auto b = lcd.getBounds();
     nameEntry->setBounds(b.getX() + 18, b.getY() + 46, b.getWidth() - 36, 64);
-    juce::String nm = proc.getProgramName(proc.getCurrentProgram());
+    juce::String nm = proc.getProgramName(proc.currentPatch());
     nameEntry->setText(nm == "INIT" ? "" : nm, false);
     nameEntry->setVisible(true);
     nameEntry->grabKeyboardFocus();
