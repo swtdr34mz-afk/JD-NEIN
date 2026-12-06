@@ -72,9 +72,9 @@ void JnProcessor::setupRemote()
     remote.addParam(paramId(P_LEVEL), "Level", "PERFORM");
     remote.addAction("alloff", "All Off", "PERFORM", [this] { panicRequest = 1; }, K::pad);
     remote.setPresetHooks([this](int d) {
-                              const int n = getNumPrograms();
+                              const int n = numPatches();
                               if (n > 0)
-                                  setCurrentProgram((juce::jlimit(0, n - 1, program) + d + n) % n);
+                                  loadPatch((juce::jlimit(0, n - 1, program) + d + n) % n);
                           },
                           [this] { return getProgramName(program); });
     remote.start();
@@ -209,8 +209,16 @@ static bool keptOnProgramChange(int i) { return i == P_TUNE || i == P_VOLUME || 
 
 void JnProcessor::setCurrentProgram(int index)
 {
-    if (index < 0 || index >= getNumPrograms()) return;
+    /* from the host: the program it already shows is no change (it echoes its own value back, after a state too) */
+    if (index < 0 || index >= JN_NPRESETS || index == getCurrentProgram()) return;
+    loadPatch(index);
+}
+
+void JnProcessor::loadPatch(int index)
+{
+    if (index < 0 || index >= numPatches()) return;
     program = index;
+    if (index < JN_NPRESETS) hostProgram = index;
     std::vector<float> v((size_t)JN_NPARAM);
     if (index < JN_NPRESETS) jn_preset_values(index, v.data());
     else v = userPresets[(size_t)(index - JN_NPRESETS)].v;
@@ -225,7 +233,7 @@ void JnProcessor::setCurrentProgram(int index)
 const juce::String JnProcessor::getProgramName(int index)
 {
     if (index >= 0 && index < JN_NPRESETS) return JN_PRESETS[index].name;
-    if (index >= JN_NPRESETS && index < getNumPrograms()) return userPresets[(size_t)(index - JN_NPRESETS)].name;
+    if (index >= JN_NPRESETS && index < numPatches()) return userPresets[(size_t)(index - JN_NPRESETS)].name;
     return {};
 }
 
@@ -299,7 +307,7 @@ int JnProcessor::importSyx(const juce::File &file)
     }
     loadUserPresets();
     for (size_t i = 0; i < userPresets.size(); i++)
-        if (userPresets[i].name == first) { setCurrentProgram(JN_NPRESETS + (int)i); break; }
+        if (userPresets[i].name == first) { loadPatch(JN_NPRESETS + (int)i); break; }
     updateHostDisplay(ChangeDetails().withProgramChanged(true));
     return n;
 }
@@ -316,6 +324,8 @@ void JnProcessor::getStateInformation(juce::MemoryBlock &dest)
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     xml->setAttribute("program", program);
+    xml->setAttribute("hostProgram", hostProgram);
+    xml->setAttribute("patchName", patchName(program));
     if (uiScale.load() > 0.0f) xml->setAttribute("uiScale", (double)uiScale.load());
     xml->setAttribute("palette", paletteShown.load());
     copyXmlToBinary(*xml, dest);
@@ -325,7 +335,14 @@ void JnProcessor::setStateInformation(const void *data, int size)
 {
     std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, size));
     if (!xml || !xml->hasTagName(apvts.state.getType())) return;
-    program = juce::jlimit(0, getNumPrograms() - 1, xml->getIntAttribute("program", 0));
+    program = juce::jlimit(0, numPatches() - 1, xml->getIntAttribute("program", 0));
+    hostProgram = juce::jlimit(0, JN_NPRESETS - 1, xml->getIntAttribute("hostProgram", program < JN_NPRESETS ? program : 0));
+    if (program < JN_NPRESETS) hostProgram = program;
+    /* a user patch: found by its name (the folder may have changed since) */
+    auto savedName = xml->getStringAttribute("patchName");
+    if (savedName.isNotEmpty() && program >= JN_NPRESETS && patchName(program) != savedName)
+        for (int i = JN_NPRESETS; i < numPatches(); i++)
+            if (patchName(i) == savedName) { program = i; break; }
     uiScale.store(xml->hasAttribute("uiScale") ? (float)juce::jlimit(0.4, 1.5, xml->getDoubleAttribute("uiScale")) : lastScale());
     paletteShown.store(xml->getBoolAttribute("palette", lastPalette()));
     apvts.replaceState(juce::ValueTree::fromXml(*xml));
