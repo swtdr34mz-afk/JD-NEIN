@@ -157,6 +157,9 @@ struct jn {
     float hb[2][HB_TAPS * 2];                    /* its history (twice, so a window is always contiguous) */
     int hbw;
     unsigned rng;
+    unsigned char kcount[128];   /* how often a key is down: a DAW may start a note again before ending it */
+    unsigned kagain[128];   /* when it came again (the old note-off follows at once, in a DAW) */
+    unsigned keyclock;
 };
 
 static float HB[HB_TAPS];
@@ -587,9 +590,10 @@ static void voice_release(jn_t *u, voice_t *v)
 
 static int note_shift(const jn_t *u) { return (Pi(u, P_OCTAVE) - 1) * 12; }
 
-void jn_note_on(jn_t *u, int note, float vel)
+static void jn_note_off_k(jn_t *u, int note);
+static void jn_note_on_k(jn_t *u, int note, float vel)
 {
-    if (vel <= 0.0f) { jn_note_off(u, note); return; }
+    if (vel <= 0.0f) { jn_note_off_k(u, note); return; }
     if (note >= 0 && note < 128 && !u->down[note]) { u->down[note] = 1; u->ndown++; }
     note += note_shift(u);
     if (note < 0 || note > 127) return;
@@ -619,7 +623,7 @@ void jn_note_on(jn_t *u, int note, float vel)
 }
 
 static void note_off_inner(jn_t *u, int note);
-void jn_note_off(jn_t *u, int note)
+static void jn_note_off_k(jn_t *u, int note)
 {
     if (note >= 0 && note < 128 && u->down[note]) { u->down[note] = 0; u->ndown--; }
     note_off_inner(u, note);
@@ -670,6 +674,7 @@ void jn_foot(jn_t *u, float v) { u->foot = v; }
 void jn_brightness(jn_t *u, float v) { u->bright = v; }
 void jn_all_off(jn_t *u)
 {
+    memset(u->kcount, 0, sizeof u->kcount);
     for (int i = 0; i < JN_NVOICE; i++) { u->v[i].active = 0; u->v[i].gate = 0; u->v[i].fade_step = 0; }
     u->nstack = 0;
     u->sustain = 0;
@@ -1271,6 +1276,7 @@ static void fx_setup(jn_t *u)
 
 void jn_render(jn_t *u, float *l, float *r, int n)
 {
+    u->keyclock += (unsigned)n;
     int done = 0;
     while (done < n) {
         int m = n - done < 512 ? n - done : 512;
@@ -1327,3 +1333,23 @@ float jn_tone_level(const jn_t *u, int t)
     return m;
 }
 float jn_level(const jn_t *u) { return u->level; }
+
+/* the same note again before its end (a DAW's next chord sharing a note, its note-on before the old note-off): the key
+   counts twice, and the old note-off does not cut the new note (in the arpeggio or a voice) */
+void jn_note_on(jn_t *u, int note, float vel)
+{
+    if (vel <= 0.0f) { jn_note_off(u, note); return; }
+    if (note < 0 || note > 127) { jn_note_on_k(u, note, vel); return; }
+    int k_ = (note);
+    if (u->kcount[k_] > 0) u->kagain[k_] = u->keyclock;
+    if (u->kcount[k_] < 255) u->kcount[k_]++;
+    jn_note_on_k(u, note, vel);
+}
+void jn_note_off(jn_t *u, int note)
+{
+    if (note < 0 || note > 127) { jn_note_off_k(u, note); return; }
+    int k_ = (note);
+    if (u->kcount[k_] > 1 && u->keyclock - u->kagain[k_] < 1024u) { u->kcount[k_]--; return; }
+    u->kcount[k_] = 0;
+    jn_note_off_k(u, note);
+}
