@@ -145,6 +145,8 @@ struct jn {
     float bright_s, g_last, out_last;           /* (CC 74 and the levels, glided the same way) */
     int sustain;
     int stack[16], nstack;
+    unsigned char down[128];             /* the keys held, as they came in (before OCTAVE): the last one up ends every voice */
+    int ndown;
     float last_note;
     int alt[JN_NTONE];                           /* ALT-L / ALT-R: the side the next note goes to */
     float lfo_free[JN_NTONE][2];
@@ -588,6 +590,7 @@ static int note_shift(const jn_t *u) { return (Pi(u, P_OCTAVE) - 1) * 12; }
 void jn_note_on(jn_t *u, int note, float vel)
 {
     if (vel <= 0.0f) { jn_note_off(u, note); return; }
+    if (note >= 0 && note < 128 && !u->down[note]) { u->down[note] = 1; u->ndown++; }
     note += note_shift(u);
     if (note < 0 || note > 127) return;
     if (u->p[P_SOLO] > 0.5f) {
@@ -615,7 +618,18 @@ void jn_note_on(jn_t *u, int note, float vel)
     voice_begin(u, v, note, vel, 1, held);
 }
 
+static void note_off_inner(jn_t *u, int note);
 void jn_note_off(jn_t *u, int note)
+{
+    if (note >= 0 && note < 128 && u->down[note]) { u->down[note] = 0; u->ndown--; }
+    note_off_inner(u, note);
+    /* the last key up: every voice still gated ends - also one a key started under the patch before a patch change
+       (another OCTAVE, poly <-> SOLO), which the new patch's key-up no longer finds */
+    if (u->ndown == 0 && !u->sustain)
+        for (int i = 0; i < JN_NVOICE; i++)
+            if (u->v[i].active && u->v[i].gate && !u->v[i].held_by_pedal) voice_release(u, &u->v[i]);
+}
+static void note_off_inner(jn_t *u, int note)
 {
     note += note_shift(u);
     if (u->p[P_SOLO] > 0.5f) {
