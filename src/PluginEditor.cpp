@@ -350,6 +350,9 @@ void Lcd::compose()
             int x = t * 60, w = 59;
             int wv = juce::jlimit(0, JN_NWAVE - 1, (int)std::lround(P.value(TP(t, TP_WAVE))));
             juce::String wn = juce::String(JN_WAVES[wv].name).toUpperCase().removeCharacters(" .").substring(0, 7);
+            /* (a USER WAVE in use: its file's name instead) */
+            if (P.userWave[t].data.size() >= 2 && P.value(P_USER_A + t) > 0.5f)
+                wn = P.userWave[t].name.toUpperCase().removeCharacters(" ._-").substring(0, 7);
             juce::String s = juce::String::charToString((juce::juce_wchar)('A' + t)) + " " + (on ? wn : juce::String("OFF"));
             if (on) { fill(x, 34, w, 10); text(x + 2, 35, s, true); }
             else { frame(x, 34, w, 10); text(x + 2, 35, s); }
@@ -813,14 +816,26 @@ Button *Panel::button(const juce::String &label, float x, float y, float w, floa
     return b;
 }
 
+/* the folder a file was last loaded from (kept for every instance and the next session) */
+static juce::File lastFolder(const char *key)
+{
+    juce::File f(swtd::HelpSettings::file().getValue(juce::String("jein.") + key));
+    return f.isDirectory() ? f : juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
+}
+static void rememberFolder(const char *key, const juce::File &file)
+{
+    swtd::HelpSettings::file().setValue(juce::String("jein.") + key, file.getParentDirectory().getFullPathName());
+    swtd::HelpSettings::file().saveIfNeeded();
+}
+
 void Panel::chooseSyx()
 {
-    chooser = std::make_unique<juce::FileChooser>("Import JD-990 patches (SysEx)", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory),
+    chooser = std::make_unique<juce::FileChooser>("Import JD-990 patches (SysEx)", lastFolder("syxdir"),
                                                   "*.syx;*.SYX;*.mid;*.bin");
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                          [this](const juce::FileChooser &fc) {
                              auto f = fc.getResult();
-                             if (f.existsAsFile()) importSyx(f);
+                             if (f.existsAsFile()) { rememberFolder("syxdir", f); importSyx(f); }
                          });
 }
 
@@ -876,10 +891,13 @@ void Panel::userWaveMenu(juce::Component *at)
         if (!self) return;
         if (r == 1) {
             self->chooser = std::make_unique<juce::FileChooser>("A wave of your own (a single cycle or a sample)",
-                                                                juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.wav;*.aif;*.aiff");
+                                                                lastFolder("wavedir"), "*.wav;*.aif;*.aiff");
             self->chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                                        [self](const juce::FileChooser &fc) {
-                                           if (self && fc.getResult().existsAsFile()) self->loadUserWave(fc.getResult());
+                                           if (self && fc.getResult().existsAsFile()) {
+                                               rememberFolder("wavedir", fc.getResult());
+                                               self->loadUserWave(fc.getResult());
+                                           }
                                        });
         } else if (r == 2)
             self->proc.setValue(P_USER_A + t, self->proc.value(P_USER_A + t) > 0.5f ? 0.0f : 1.0f);
