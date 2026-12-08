@@ -47,13 +47,21 @@ public:
     void setStateInformation(const void *data, int sizeInBytes) override;
 
     /* the user's own patches (WRITE): files in Documents/JD-NEIN/Patches, after the factory ones */
-    struct UserPreset { juce::String name; std::vector<float> v; };
+    struct UserPreset { juce::String name; std::vector<float> v; juce::String waves; };   /* (waves: its USER WAVES, as XML) */
     std::vector<UserPreset> userPresets;
     static juce::File presetFolder();
     void loadUserPresets();
     int savePreset(const juce::String &name);
     /* a JD-990's patches from a SysEx file (.syx): each written as a user patch, the first one loaded; how many */
     int importSyx(const juce::File &file);
+    /* USER WAVE: a tone's own wave from a WAV or AIFF (a single cycle up to 4096 samples, else a sample: C4 as
+       recorded, looped where the file says, else once); kept in the project and in a WRITE patch */
+    struct UserWave { juce::String name; double sr = 44100.0; int ls = 0, le = 0; std::vector<float> data; };
+    UserWave userWave[JN_NTONE];
+    bool loadUserWave(int tone, const juce::File &file);   /* (and switches the tone's USER WAVE on) */
+    void clearUserWave(int tone);
+    std::unique_ptr<juce::XmlElement> userWavesXml() const;
+    void userWavesFromXml(const juce::XmlElement *x);      /* (null: none) */
     /* a tone copied onto another (the display's TONE COPY) */
     void copyTone(int from, int to);
 
@@ -79,6 +87,10 @@ public:
     std::atomic<int> midiActivity{0};
 
 private:
+    void setUserWave(int tone, UserWave w);
+    std::atomic<jn_user_t *> pendingUser[JN_NTONE] {};    /* (handed to the engine at a block's start) */
+    std::atomic<bool> pendingUserSet[JN_NTONE] {};
+
     jn_t *engine = nullptr;
     std::vector<juce::RangedAudioParameter *> params;
     std::vector<std::atomic<float> *> raw;

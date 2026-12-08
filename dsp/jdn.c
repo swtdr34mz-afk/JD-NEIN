@@ -121,6 +121,7 @@ typedef struct {
     float mnorm;                                 /* MODAL: its partials' sum brought to the other waves' level */
     float meter;
     float ks[KS_MAX];
+    double upos;                                 /* USER WAVE (a sample): where it plays */
 } tone_t;
 
 typedef struct {
@@ -137,6 +138,7 @@ typedef struct {
 
 struct jn {
     float sr, vsr;                               /* the output's rate, the voices' (twice it) */
+    jn_user_t *user[JN_NTONE];                   /* USER WAVE: each tone's own wave (0: none) */
     float p[JN_NPARAM];
     voice_t v[JN_NVOICE];
     unsigned age;
@@ -208,7 +210,7 @@ jn_t *jn_new(float sr)
     for (int i = 0; i < JN_NVOICE; i++) { u->v[i].rng = 0x9E3779B9u * (unsigned)(i + 1); u->v[i].note = -1; }
     return u;
 }
-void jn_free(jn_t *u) { if (!u) return; fx_free(u->fx); free(u); }
+void jn_free(jn_t *u) { if (!u) return; for (int t = 0; t < JN_NTONE; t++) jn_user_free(u->user[t]); fx_free(u->fx); free(u); }
 void jn_set_rate(jn_t *u, float sr)
 {
     u->sr = sr > 8000 ? sr : 44100;
@@ -450,7 +452,7 @@ static void tone_start(jn_t *u, voice_t *v, int t, int retrigger)
     s->dgain = 1.0f;
     s->auto_rel = 0;
     if (!was) {
-        s->ph = 0; s->ph2 = 0.33f; s->ph3 = 0.71f;
+        s->ph = 0; s->ph2 = 0.33f; s->ph3 = 0.71f; s->upos = 0;
         s->ic1 = s->ic2 = s->jc1 = s->jc2 = 0;
         s->a0 = s->a1 = 0;
         s->inc0 = -1; s->g1 = 0; s->lv1 = -1;
@@ -914,6 +916,34 @@ static inline float band(float *c1, float *c2, float g, float k, float x)
     return v1;
 }
 
+/* USER WAVE: a single cycle as a table at the key's pitch, or a sample at its own rate (C4 as recorded) */
+static float user_sample(const jn_user_t *w, tone_t *s, float inc, float lv, float pm, int *wrapped)
+{
+    if (w->cycle) {
+        s->ph += inc;
+        *wrapped = 0;
+        if (s->ph >= 1.0f) { s->ph -= 1.0f; *wrapped = 1; }
+        int k = (int)lv; float f = lv - (float)k;
+        if (k < 0) { k = 0; f = 0; }
+        if (k >= WT_LEVELS - 1) { k = WT_LEVELS - 1; f = 0; }
+        float ph = wrap1(s->ph + pm);
+        float y = table_read(w->tab + (size_t)k * WT_LEN, ph);
+        if (f > 0.001f) y += (table_read(w->tab + (size_t)(k + 1) * WT_LEN, ph) - y) * f;
+        return y;
+    }
+    *wrapped = 0;
+    double p = s->upos;
+    if (w->loop_end > 0 && p >= (double)w->loop_end) {
+        p = w->loop_start + fmod(p - w->loop_start, (double)(w->loop_end - w->loop_start));
+        *wrapped = 1;
+    }
+    if (p >= (double)w->len) return 0.0f;     /* (no loop: once) */
+    int i = (int)p; float f = (float)(p - (double)i);
+    float y = w->smp[i] + (w->smp[i + 1] - w->smp[i]) * f;
+    s->upos = p + (double)inc * (double)w->sr / 261.6256;
+    return y;
+}
+
 static float wave_sample(tone_t *s, const jn_wave_t *w, float inc, float lv, float pm, int *wrapped, float vsr)
 {
     s->ph += inc;
@@ -1135,7 +1165,9 @@ static void voice_render(jn_t *u, voice_t *v, float *L, float *R, int n)
             /* FXM: the wave's frequency moved by itself, at its colour's ratio */
             float pm = fxd[t] > 0 ? fxd[t] * (0.6f * s->last + 0.4f * (wrap1(s->ph * fxr[t]) < 0.5f ? 1.0f : -1.0f)) : 0;
             int wr;
-            float y = wave_sample(s, wv[t], inc, s->lv0 + (s->lv1 - s->lv0) * x, pm, &wr, vsr);
+            const jn_user_t *uw = u->user[t] && u->p[P_USER_A + t] > 0.5f ? u->user[t] : 0;
+            float y = uw ? user_sample(uw, s, inc, s->lv0 + (s->lv1 - s->lv0) * x, pm, &wr)
+                         : wave_sample(s, wv[t], inc, s->lv0 + (s->lv1 - s->lv0) * x, pm, &wr, vsr);
             if (atk[t] > 0 && s->atk_env > 0.0005f) {
                 float nz = rnd_bi(&s->rng);
                 y += band(&s->atk1, &s->atk2, s->atk_g, 1.0f, nz) * atk[t] * 2.2f * s->atk_env;
@@ -1352,4 +1384,12 @@ void jn_note_off(jn_t *u, int note)
     if (u->kcount[k_] > 1 && u->keyclock - u->kagain[k_] < 1024u) { u->kcount[k_]--; return; }
     u->kcount[k_] = 0;
     jn_note_off_k(u, note);
+}
+
+jn_user_t *jn_user_set(jn_t *u, int tone, jn_user_t *w)
+{
+    if (tone < 0 || tone >= JN_NTONE) return w;
+    jn_user_t *old = u->user[tone];
+    u->user[tone] = w;
+    return old;
 }

@@ -833,14 +833,59 @@ void Panel::importSyx(const juce::File &f)
     lcd.repaint();
 }
 
+static bool isWaveFile(const juce::String &f)
+{
+    return f.endsWithIgnoreCase(".wav") || f.endsWithIgnoreCase(".aif") || f.endsWithIgnoreCase(".aiff");
+}
 bool Panel::isInterestedInFileDrag(const juce::StringArray &files)
 {
-    for (auto &f : files) if (f.endsWithIgnoreCase(".syx")) return true;
+    for (auto &f : files) if (f.endsWithIgnoreCase(".syx") || isWaveFile(f)) return true;
     return false;
 }
 void Panel::filesDropped(const juce::StringArray &files, int, int)
 {
     for (auto &f : files) if (f.endsWithIgnoreCase(".syx")) { importSyx(juce::File(f)); return; }
+    for (auto &f : files) if (isWaveFile(f)) { loadUserWave(juce::File(f)); return; }   /* (a wave: the edited tone's USER WAVE) */
+}
+
+void Panel::loadUserWave(const juce::File &f)
+{
+    int t = tone();
+    bool ok = proc.loadUserWave(t, f);
+    const auto &w = proc.userWave[t];
+    message = ok ? juce::String::charToString((juce::juce_wchar)('A' + t)) + (w.data.size() <= 4096 ? " CYCLE " : " SAMPLE ") + w.name.toUpperCase().substring(0, 10)
+                 : "NOT A WAV/AIFF";
+    messageAt = juce::Time::getMillisecondCounter();
+    lcd.repaint();
+}
+
+void Panel::userWaveMenu(juce::Component *at)
+{
+    const int t = tone();
+    const auto &w = proc.userWave[t];
+    const bool has = w.data.size() >= 2, on = proc.value(P_USER_A + t) > 0.5f;
+    juce::PopupMenu m;
+    m.addSectionHeader(juce::String("TONE ") + juce::String::charToString((juce::juce_wchar)('A' + t)) + " USER WAVE");
+    if (has)
+        m.addItem(-1, w.name + (w.data.size() <= 4096 ? "  (single cycle)" : w.le > w.ls ? "  (sample, looped)" : "  (sample)"), false, false);
+    m.addItem(1, "Load WAV / AIFF ...");
+    m.addItem(2, "Use it", has, on);
+    m.addItem(3, "Clear", has);
+    juce::Component::SafePointer<Panel> self(this);
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(at), [self, t](int r) {
+        if (!self) return;
+        if (r == 1) {
+            self->chooser = std::make_unique<juce::FileChooser>("A wave of your own (a single cycle or a sample)",
+                                                                juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.wav;*.aif;*.aiff");
+            self->chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                       [self](const juce::FileChooser &fc) {
+                                           if (self && fc.getResult().existsAsFile()) self->loadUserWave(fc.getResult());
+                                       });
+        } else if (r == 2)
+            self->proc.setValue(P_USER_A + t, self->proc.value(P_USER_A + t) > 0.5f ? 0.0f : 1.0f);
+        else if (r == 3)
+            self->proc.clearUserWave(t);
+    });
 }
 
 void Panel::build()
@@ -968,7 +1013,12 @@ void Panel::build()
         float x0 = x - 30;
         knob(T(TP_WAVE), "WAVEFORM", x + 20, y1 + 80, 62);
         text(x + 20, y1 - 10, "WAVEFORM", 10.5f);
-        text(x + 20, y1 + 140, "(LCD)", 9.0f, 1, C_DIM);
+        /* USER WAVE: the edited tone's own wave instead (lit: on) */
+        {
+            auto *ub = button("USER WAVE", x + 20, y1 + 140, 74, 24, [] {});
+            ub->onPress = [this, ub] { userWaveMenu(ub); };
+            withLed(ub, [this] { int t = tone(); return proc.userWave[t].data.size() >= 2 && proc.value(P_USER_A + t) > 0.5f ? 1.0f : 0.0f; });
+        }
         x += 98;
         const int wg[5] = { TP_COARSE, TP_FINE, TP_RANDOM, TP_L1_PITCH, TP_L2_PITCH };
         const char *wgn[5] = { "COARSE", "FINE", "RANDOM", "LFO 1", "LFO 2" };
