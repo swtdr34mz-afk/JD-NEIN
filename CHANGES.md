@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+
+## 0.8.1
 - The display shows the name of a loaded USER WAVE on its tone instead of the built-in wave's.
 - Loading a USER WAVE or a SysEx file opens the folder you loaded from last time (remembered across sessions).
 
