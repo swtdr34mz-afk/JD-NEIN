@@ -521,5 +521,29 @@ int main(int argc, char **argv)
     }
     #undef NOTE
 
+    /* USER WAVE: a single cycle (a 600-sample saw) and a sample (a second of 440 Hz, looped and not) on tone A */
+    {
+        static float cyc[600], smp[44100], L[48000], R[48000];
+        for (int i = 0; i < 600; i++) cyc[i] = 2.0f * (float)i / 600.0f - 1.0f;
+        for (int i = 0; i < 44100; i++) smp[i] = sinf(6.2831853f * 440.0f * (float)i / 44100.0f);
+        for (int k = 0; k < 3; k++) {
+            jn_t *w = jn_new(48000);
+            jn_user_t *uw = k == 0 ? jn_user_new(cyc, 600, 44100, 0, 0) : jn_user_new(smp, 44100, 44100, 0, k == 1 ? 44100 : 0);
+            jn_user_free(jn_user_set(w, 0, uw));
+            jn_param(w, P_USER_A, 1.0f);
+            for (int t = 1; t < JN_NTONE; t++) jn_param(w, TP(t, TP_ON), 0.0f);   /* (tone A alone) */
+            jn_note_on(w, 60, 0.9f);
+            jn_render(w, L, R, 48000);
+            for (int sec = 0; sec < 3; sec++) jn_render(w, L, R, 48000);   /* (the 5th second: a sample played once is over) */
+            double e = 0; int fin = 1;
+            for (int i = 0; i < 48000; i++) { e += (double)L[i] * L[i]; if (!isfinite(L[i]) || !isfinite(R[i])) fin = 0; }
+            float rms = (float)sqrt(e / 48000.0);
+            char what[96];
+            snprintf(what, sizeof what, "user wave %s: rms %.4f in the 5th second", k == 0 ? "cycle" : k == 1 ? "sample, looped" : "sample, once", rms);
+            check(fin && (k == 2 ? rms < 1e-3f : rms > 1e-3f), what);
+            jn_free(w);
+        }
+    }
+
     return fails ? 1 : 0;
 }

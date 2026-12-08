@@ -340,3 +340,57 @@ void jn_waves_build(void)
     tables = t;
     built = 1;
 }
+
+/* ------------------------------------------------------------------------- the user's waves --- */
+jn_user_t *jn_user_new(const float *data, int len, float sr, int ls, int le)
+{
+    if (!data || len < 2) return 0;
+    jn_user_t *w = (jn_user_t *)calloc(1, sizeof *w);
+    if (!w) return 0;
+    w->sr = sr > 0 ? sr : 44100.0f;
+    if (len <= 4096) {
+        /* a single cycle: its spectrum, then a table per octave with only the harmonics that fit under 19 kHz */
+        w->cycle = 1;
+        w->tab = (float *)malloc(sizeof(float) * WT_LEVELS * WT_LEN);
+        static float re0[WT_LEN], im0[WT_LEN];
+        float re[WT_LEN], im[WT_LEN];
+        for (int i = 0; i < WT_LEN; i++) {          /* (resampled to the table's length: linear, then the spectrum cuts) */
+            float x = (float)i * (float)len / (float)WT_LEN;
+            int a = (int)x; float f = x - (float)a;
+            re0[i] = data[a % len] + (data[(a + 1) % len] - data[a % len]) * f;
+            im0[i] = 0;
+        }
+        fft(re0, im0, WT_LEN, 0);
+        float norm = 0;
+        for (int k = 0; k < WT_LEVELS; k++) {
+            int H = (int)(19000.0f / level_top(k));
+            if (H > WT_LEN / 2 - 1) H = WT_LEN / 2 - 1;
+            if (H < 1) H = 1;
+            memset(re, 0, sizeof re); memset(im, 0, sizeof im);
+            for (int h = 1; h <= H; h++) { re[h] = re0[h]; im[h] = im0[h]; re[WT_LEN - h] = re0[WT_LEN - h]; im[WT_LEN - h] = im0[WT_LEN - h]; }
+            fft(re, im, WT_LEN, 1);
+            float *dst = w->tab + (size_t)k * WT_LEN;
+            for (int i = 0; i < WT_LEN; i++) dst[i] = re[i];
+            if (k == 0) for (int i = 0; i < WT_LEN; i++) if (fabsf(dst[i]) > norm) norm = fabsf(dst[i]);
+        }
+        float g = norm > 1e-6f ? 1.0f / norm : 1.0f;
+        for (int i = 0; i < WT_LEVELS * WT_LEN; i++) w->tab[i] *= g;
+    } else {
+        w->smp = (float *)malloc(sizeof(float) * (size_t)(len + 2));
+        float pk = 0;
+        for (int i = 0; i < len; i++) if (fabsf(data[i]) > pk) pk = fabsf(data[i]);
+        float g = pk > 1e-6f ? 1.0f / pk : 1.0f;
+        for (int i = 0; i < len; i++) w->smp[i] = data[i] * g;
+        w->smp[len] = w->smp[len + 1] = 0;
+        w->len = len;
+        w->loop_start = ls >= 0 && ls < len ? ls : 0;
+        w->loop_end = le > w->loop_start + 16 && le <= len ? le : 0;
+    }
+    return w;
+}
+void jn_user_free(jn_user_t *w)
+{
+    if (!w) return;
+    free(w->tab); free(w->smp); free(w);
+}
+int jn_user_is_cycle(const jn_user_t *w) { return w && w->cycle; }

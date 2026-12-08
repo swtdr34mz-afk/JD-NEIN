@@ -88,6 +88,9 @@ enum {
     P_RV_TYPE, P_RV_PRE, P_RV_ER, P_RV_HF, P_RV_TIME, P_RV_LEVEL,
     /* the module */
     P_TUNE, P_VOLUME, P_EDIT_TONE,
+    /* USER WAVE: each tone may play a wave of the user's own (a WAV or AIFF) instead of its WAVEFORM - added later,
+       at the end, so the older parameters keep their order */
+    P_USER_A, P_USER_B, P_USER_C, P_USER_D,
     JN_NPARAM
 };
 #define P_COMMON P_LEVEL
@@ -161,8 +164,24 @@ extern const int JN_NWAVE;
 void jn_waves_build(void);
 const float *jn_table(int spec, int level);
 
+/* the user's own waves: a single cycle (up to 4096 samples: one period, played as a band-limited table at the key's
+   pitch) or a sample (longer: played from its start at its own rate, C4 = as recorded; looped between loop_start and
+   loop_end when they are set, else once). Built off the audio thread (jn_user_new), handed to a tone with
+   jn_user_set (the old one returned, for the caller to free). */
+typedef struct jn_user {
+    int cycle;                           /* 1: a single cycle (tab), 0: a sample (smp) */
+    float *tab;                          /* [WT_LEVELS][WT_LEN] band-limited, as the built-in tables */
+    float *smp;                          /* the sample (+2 guard samples) */
+    int len, loop_start, loop_end;       /* (loop_end <= loop_start: no loop) */
+    float sr;
+} jn_user_t;
+jn_user_t *jn_user_new(const float *data, int len, float sample_rate, int loop_start, int loop_end);
+void jn_user_free(jn_user_t *w);
+int jn_user_is_cycle(const jn_user_t *w);
+
 /* -------------------------------------------------------------------------------- the engine --- */
 typedef struct jn jn_t;
+jn_user_t *jn_user_set(jn_t *u, int tone, jn_user_t *w);   /* (USER WAVE: at a block's start; returns the old one) */
 jn_t *jn_new(float sample_rate);
 void jn_free(jn_t *u);
 void jn_set_rate(jn_t *u, float sample_rate);   /* (silences) */

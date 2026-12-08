@@ -10,6 +10,7 @@ const float JN_EQMID[JN_NEQMID] = { 200, 250, 315, 400, 500, 630, 800, 1000, 125
 
 static const char *const C_PKF[] = { "-100", "-50", "-20", "-10", "-5", "0", "+5", "+10", "+20", "+50", "+98", "+99",
                                      "+100", "+101", "+102", "+150", "+200" };
+static const char *const C_UOFFON[] = { "OFF", "ON" };
 static const char *const C_FXM[] = { "1", "2", "3", "4", "5", "6", "7", "8" };
 static const char *const C_TD[] = { "NORMAL", "HOLD", "K-OFF N", "K-OFF D", "PLAYMATE" };
 static const char *const C_PED[] = { "-12", "-11", "-10", "-9", "-8", "-7", "-6", "-5", "-4", "-3", "-2", "-1", "0", "+1",
@@ -165,5 +166,7 @@ const jn_param_t JN_COMMON_PARAMS[JN_NPARAM - P_COMMON] = {
     G(P_RV_TYPE) = C("REVERB TYPE", C_RV, RV_HALL1), G(P_RV_PRE) = S("REVERB PRE DELAY", 0.1f), G(P_RV_ER) = S("REVERB EARLY REF", T100(30)),
     G(P_RV_HF) = C("REVERB HF DAMP", C_HF, 12), G(P_RV_TIME) = S("REVERB TIME", 0.45f), G(P_RV_LEVEL) = S("REVERB LEVEL", T100(30)),
     G(P_TUNE) = B("MASTER TUNE", 0.5f), G(P_VOLUME) = S("VOLUME", 0.75f), G(P_EDIT_TONE) = C("EDIT TONE", C_TONE, 0),
+    G(P_USER_A) = C("A USER WAVE", C_UOFFON, 0), G(P_USER_B) = C("B USER WAVE", C_UOFFON, 0),
+    G(P_USER_C) = C("C USER WAVE", C_UOFFON, 0), G(P_USER_D) = C("D USER WAVE", C_UOFFON, 0),
 #undef G
 };

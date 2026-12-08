@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- [minor] New: USER WAVE - each tone can play a wave of your own: USER WAVE under the WAVEFORM knob (or drop a WAV/AIFF on the panel). A short file (up to 4096 samples) is a single cycle, played at the key's pitch without aliasing; a longer one is a sample (C4 as recorded, looped where the file says, else once). Saved in your project and in a WRITE patch. (Thanks RobsonLuis for the idea!)
 
 ## 0.7.17
 <!-- no-announce -->

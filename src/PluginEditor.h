@@ -184,6 +184,8 @@ public:
     void startWrite();
     /* a JD-990's SysEx (.syx): chosen at the DATA CARD slot, or dropped on the panel */
     void chooseSyx();
+    void userWaveMenu(juce::Component *at);   /* USER WAVE: the edited tone's own wave (load, on/off, clear) */
+    void loadUserWave(const juce::File &f);
     void importSyx(const juce::File &f);
     bool isInterestedInFileDrag(const juce::StringArray &files) override;
     void filesDropped(const juce::StringArray &files, int, int) override;

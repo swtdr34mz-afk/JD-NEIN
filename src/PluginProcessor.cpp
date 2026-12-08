@@ -125,7 +125,11 @@ void JnProcessor::rememberScale(float s)
     xml.writeTo(settingsFile());
 }
 
-JnProcessor::~JnProcessor() { jn_free(engine); }
+JnProcessor::~JnProcessor()
+{
+    for (auto &p : pendingUser) jn_user_free(p.exchange(nullptr));
+    jn_free(engine);
+}
 
 bool JnProcessor::isBusesLayoutSupported(const BusesLayout &layouts) const
 {
@@ -187,6 +191,9 @@ void JnProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     keyboardState.processNextMidiBuffer(midi, 0, n, true);
     sendParams(false);
     if (panicRequest.exchange(0)) jn_all_off(engine);
+    for (int t = 0; t < JN_NTONE; t++)   /* USER WAVE: a new one (or none) for a tone */
+        if (pendingUserSet[t].exchange(false))
+            jn_user_free(jn_user_set(engine, t, pendingUser[t].exchange(nullptr)));
     float *l = buffer.getWritePointer(0);
     float *r = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr;
     if (!r) { if (mono.size() < (size_t)n) mono.resize((size_t)n); r = mono.data(); }
@@ -221,7 +228,12 @@ void JnProcessor::loadPatch(int index)
     if (index < JN_NPRESETS) hostProgram = index;
     std::vector<float> v((size_t)JN_NPARAM);
     if (index < JN_NPRESETS) jn_preset_values(index, v.data());
-    else v = userPresets[(size_t)(index - JN_NPRESETS)].v;
+    else {
+        v = userPresets[(size_t)(index - JN_NPRESETS)].v;
+        auto &ws = userPresets[(size_t)(index - JN_NPRESETS)].waves;   /* (its own waves, if it has any) */
+        if (ws.isNotEmpty())
+            if (auto x = juce::XmlDocument::parse(ws)) userWavesFromXml(x.get());
+    }
     for (int i = 0; i < JN_NPARAM; i++) {
         if (keptOnProgramChange(i)) continue;
         auto *p = params[(size_t)i];
@@ -254,6 +266,7 @@ void JnProcessor::loadUserPresets()
             if (!xml->hasTagName("JDNPATCH")) continue;
             UserPreset u;
             u.name = xml->getStringAttribute("name", f.getFileNameWithoutExtension());
+            if (auto *w = xml->getChildByName("USERWAVES")) u.waves = w->toString();
             u.v.resize((size_t)JN_NPARAM);
             for (int i = 0; i < JN_NPARAM; i++)
                 u.v[(size_t)i] = juce::jlimit(0.0f, jn_param_max(i), (float)xml->getDoubleAttribute("p" + juce::String(i), def[(size_t)i]));
@@ -269,6 +282,7 @@ int JnProcessor::savePreset(const juce::String &name)
     xml.setAttribute("name", clean);
     xml.setAttribute("version", 1);
     for (int i = 0; i < JN_NPARAM; i++) xml.setAttribute("p" + juce::String(i), (double)value(i));
+    if (auto w = userWavesXml()) xml.addChildElement(w.release());
     auto folder = presetFolder();
     folder.createDirectory();
     if (!xml.writeTo(folder.getChildFile(juce::File::createLegalFileName(clean) + ".jdn"))) return -1;
@@ -312,6 +326,94 @@ int JnProcessor::importSyx(const juce::File &file)
     return n;
 }
 
+/* ------------------------------------------------------------------------------ USER WAVE --- */
+void JnProcessor::setUserWave(int t, UserWave w)
+{
+    jn_user_t *e = w.data.size() >= 2 ? jn_user_new(w.data.data(), (int)w.data.size(), (float)w.sr, w.ls, w.le) : nullptr;
+    userWave[t] = std::move(w);
+    if (auto *old = pendingUser[t].exchange(e)) jn_user_free(old);   /* (one the engine had not taken yet) */
+    pendingUserSet[t].store(true);
+}
+
+bool JnProcessor::loadUserWave(int t, const juce::File &file)
+{
+    if (t < 0 || t >= JN_NTONE) return false;
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> r(fm.createReaderFor(file));
+    if (!r || r->lengthInSamples < 2) return false;
+    const int len = (int)juce::jmin<juce::int64>(r->lengthInSamples, (juce::int64)(r->sampleRate * 10.0));   /* (10 s at most) */
+    juce::AudioBuffer<float> b((int)juce::jmax(1u, r->numChannels), len);
+    r->read(&b, 0, len, 0, true, true);
+    UserWave w;
+    w.name = file.getFileNameWithoutExtension();
+    w.sr = r->sampleRate;
+    w.data.assign((size_t)len, 0.0f);
+    for (int c = 0; c < b.getNumChannels(); c++)
+        for (int i = 0; i < len; i++) w.data[(size_t)i] += b.getSample(c, i) / (float)b.getNumChannels();
+    /* a loop the file carries (WAV smpl, AIFF markers) */
+    auto &md = r->metadataValues;
+    if (md.containsKey("Loop0Start") && md.containsKey("Loop0End")) {
+        w.ls = md["Loop0Start"].getIntValue();
+        w.le = md["Loop0End"].getIntValue() + 1;
+    }
+    setUserWave(t, std::move(w));
+    setValue(P_USER_A + t, 1.0f);
+    return true;
+}
+
+void JnProcessor::clearUserWave(int t)
+{
+    if (t < 0 || t >= JN_NTONE) return;
+    setUserWave(t, UserWave());
+    setValue(P_USER_A + t, 0.0f);
+}
+
+std::unique_ptr<juce::XmlElement> JnProcessor::userWavesXml() const
+{
+    std::unique_ptr<juce::XmlElement> x;
+    for (int t = 0; t < JN_NTONE; t++) {
+        const auto &w = userWave[t];
+        if (w.data.size() < 2) continue;
+        if (!x) x = std::make_unique<juce::XmlElement>("USERWAVES");
+        auto *e = x->createNewChildElement("WAVE");
+        e->setAttribute("tone", t);
+        e->setAttribute("name", w.name);
+        e->setAttribute("sr", w.sr);
+        e->setAttribute("ls", w.ls);
+        e->setAttribute("le", w.le);
+        juce::MemoryBlock mb(w.data.size() * 2);   /* (16 bit) */
+        auto *p = (juce::int16 *)mb.getData();
+        for (size_t i = 0; i < w.data.size(); i++) p[i] = (juce::int16)juce::jlimit(-32767, 32767, (int)std::lround(w.data[i] * 32767.0f));
+        e->setAttribute("data", mb.toBase64Encoding());
+    }
+    return x;
+}
+
+void JnProcessor::userWavesFromXml(const juce::XmlElement *x)
+{
+    bool had[JN_NTONE] = {};
+    if (x)
+        for (auto *e : x->getChildWithTagNameIterator("WAVE")) {
+            int t = e->getIntAttribute("tone", -1);
+            if (t < 0 || t >= JN_NTONE) continue;
+            juce::MemoryBlock mb;
+            if (!mb.fromBase64Encoding(e->getStringAttribute("data")) || mb.getSize() < 4) continue;
+            UserWave w;
+            w.name = e->getStringAttribute("name");
+            w.sr = e->getDoubleAttribute("sr", 44100.0);
+            w.ls = e->getIntAttribute("ls");
+            w.le = e->getIntAttribute("le");
+            auto *p = (const juce::int16 *)mb.getData();
+            w.data.resize(mb.getSize() / 2);
+            for (size_t i = 0; i < w.data.size(); i++) w.data[i] = (float)p[i] / 32767.0f;
+            setUserWave(t, std::move(w));
+            had[t] = true;
+        }
+    for (int t = 0; t < JN_NTONE; t++)
+        if (!had[t] && userWave[t].data.size() >= 2) setUserWave(t, UserWave());
+}
+
 void JnProcessor::copyTone(int from, int to)
 {
     if (from == to) return;
@@ -328,6 +430,7 @@ void JnProcessor::getStateInformation(juce::MemoryBlock &dest)
     xml->setAttribute("patchName", patchName(program));
     if (uiScale.load() > 0.0f) xml->setAttribute("uiScale", (double)uiScale.load());
     xml->setAttribute("palette", paletteShown.load());
+    if (auto w = userWavesXml()) xml->addChildElement(w.release());
     copyXmlToBinary(*xml, dest);
 }
 
@@ -345,6 +448,8 @@ void JnProcessor::setStateInformation(const void *data, int size)
             if (patchName(i) == savedName) { program = i; break; }
     uiScale.store(xml->hasAttribute("uiScale") ? (float)juce::jlimit(0.4, 1.5, xml->getDoubleAttribute("uiScale")) : lastScale());
     paletteShown.store(xml->getBoolAttribute("palette", lastPalette()));
+    userWavesFromXml(xml->getChildByName("USERWAVES"));
+    if (auto *w = xml->getChildByName("USERWAVES")) xml->removeChildElement(w, true);   /* (not a parameter) */
     apvts.replaceState(juce::ValueTree::fromXml(*xml));
 }
 
