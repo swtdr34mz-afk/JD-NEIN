@@ -33,6 +33,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout JnProcessor::createLayout()
                 juce::AudioParameterFloatAttributes().withStringFromValueFunction([i](float v, int) { return jnValueText(i, v); })));
         }
     }
+    /* VCM (not part of a patch: the instrument's own voice cards, for every sound) */
+    layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ "vcm", 1 }, "VCM", juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 0.0f,
+                                                           juce::AudioParameterFloatAttributes().withLabel("%")));
     return layout;
 }
 
@@ -194,6 +197,7 @@ void JnProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     keyboardState.processNextMidiBuffer(midi, 0, n, true);
     sendParams(false);
     if (panicRequest.exchange(0)) jn_all_off(engine);
+    if (auto *vp = apvts.getRawParameterValue("vcm")) jn_vcm(engine, vp->load() / 100.0f);
     for (int t = 0; t < JN_NTONE; t++)   /* USER WAVE: a new one (or none) for a tone */
         if (pendingUserSet[t].exchange(false))
             jn_user_free(jn_user_set(engine, t, pendingUser[t].exchange(nullptr)));

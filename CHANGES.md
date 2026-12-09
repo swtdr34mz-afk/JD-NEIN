@@ -7,6 +7,9 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- New: VCM (program menu > VCM): every voice gets its own small, fixed character - a few cents off, a filter a little brighter or darker, envelopes a shade quicker or slower, a touch louder or quieter - like a real instrument built from voice cards. OFF by default, so existing sounds stay as they are
+- New: CLAP version in every download (Windows: put the .clap into C:\Program Files\Common Files\CLAP, Linux: ~/.clap; the Mac installer does it for you)
+<!-- no-announce -->
 
 ## 0.8.2
 - MPE: switch it on in the patch menu (click the display) - each note its own pitch bend (48 semitones), pressure and slide (CC 74); saved with the project

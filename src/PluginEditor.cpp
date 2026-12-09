@@ -727,10 +727,21 @@ void Panel::choosePatch()
     }
     m.addSeparator();
     m.addItem(900000, "MPE (each note its own bend, pressure, slide)", true, proc.mpeOn.load());
+    {   /* VCM: each voice its own small, fixed character, as on an instrument built from voice cards */
+        juce::PopupMenu vm;
+        const float cur = proc.apvts.getRawParameterValue("vcm")->load();
+        for (int k = 0; k <= 4; k++)
+            vm.addItem(900100 + k, k == 0 ? juce::String("OFF") : juce::String(k * 25) + " %", true, std::abs(cur - (float)(k * 25)) < 12.5f);
+        m.addSubMenu("VCM (each voice its own character)", vm);
+    }
     juce::Component::SafePointer<Panel> self(this);
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&lcd), [self](int r) {
         if (self == nullptr || r <= 0) return;
         if (r == 900000) { self->proc.mpeOn = !self->proc.mpeOn.load(); return; }
+        if (r >= 900100 && r <= 900104) {
+            if (auto *vp = self->proc.apvts.getParameter("vcm")) vp->setValueNotifyingHost(vp->convertTo0to1((float)((r - 900100) * 25)));
+            return;
+        }
         self->proc.loadPatch(r - 1);
         self->lcd.repaint();
     });

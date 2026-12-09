@@ -6,6 +6,7 @@
  * their samples and drawn as a line between; the oscillators, the filters and the amplitudes run per sample. A
  * half-band filter brings the voices down to the sample rate; then the patch's level, the effects (fx.c) and the
  * output stage. */
+#include "swtd_vcm.h"
 #include "jdn.h"
 #include "curves.h"
 #include "fx.h"
@@ -166,6 +167,8 @@ struct jn {
     unsigned char kcount[128];   /* how often a key is down: a DAW may start a note again before ending it */
     unsigned kagain[128];   /* when it came again (the old note-off follows at once, in a DAW) */
     unsigned keyclock;
+    swtd_vcm_card_t vcm[JN_NVOICE * JN_NTONE];   /* VCM: each voice's four tones their own small, fixed character */
+    float vcm_amt, vk_env;                       /* (its amount; the envelope factor of the tone being worked on) */
 };
 
 static float HB[HB_TAPS];
@@ -212,6 +215,8 @@ jn_t *jn_new(float sr)
     u->expr = 1.0f;
     u->last_note = -1;
     for (int i = 0; i < JN_NVOICE; i++) { u->v[i].rng = 0x9E3779B9u * (unsigned)(i + 1); u->v[i].note = -1; }
+    u->vk_env = 1.0f;
+    swtd_vcm_make(u->vcm, JN_NVOICE, JN_NTONE, swtd_vcm_seed("jein"), 0.0f);
     return u;
 }
 void jn_free(jn_t *u) { if (!u) return; for (int t = 0; t < JN_NTONE; t++) jn_user_free(u->user[t]); fx_free(u->fx); free(u); }
@@ -318,6 +323,8 @@ static float vel_scale(float sens, float vc)
 }
 
 /* an envelope's times and levels for this note: which 0 pitch, 1 TVF, 2 TVA */
+static const swtd_vcm_card_t *vcard(const jn_t *u, const voice_t *v, int t) { return &u->vcm[(int)(v - u->v) * JN_NTONE + t]; }
+
 static void env_times(const jn_t *u, int t, int which, float note, float vc, float *T, float *L)
 {
     static const int TV[3] = { TP_PE_TVELO, TP_F_TVELO, TP_A_TVELO }, TK[3] = { TP_PE_TKF, TP_F_TKF, TP_A_TKF };
@@ -341,6 +348,7 @@ static void env_times(const jn_t *u, int t, int which, float note, float vc, flo
         T[2] = jc_time(TPv(u, t, TP_AE_T3)) * tk; L[2] = TPv(u, t, TP_AE_LS);
         T[3] = jc_time(TPv(u, t, TP_AE_T4)) * tk + 0.002f; L[3] = 0;
     }
+    for (int k = 0; k < 4; k++) T[k] *= u->vk_env;   /* (VCM: this tone's envelopes a shade quicker or slower) */
 }
 
 /* does tone t play this key at this velocity - and how loud (the velocity range's fade) */
@@ -425,6 +433,7 @@ static void wave_switch(jn_t *u, voice_t *v, int t, tone_t *s)
 
 static void tone_fire(jn_t *u, voice_t *v, int t, int was)
 {
+    u->vk_env = vcard(u, v, t)->env;
     tone_t *s = &v->t[t];
     float note = (float)v->note, vc = vcurve(TPi(u, t, TP_VCURVE), v->vel);
     float T[4], L[4];
@@ -566,6 +575,7 @@ static void voice_begin(jn_t *u, voice_t *v, int note, float vel, int retrigger,
 
 static void tone_release(jn_t *u, voice_t *v, int t)
 {
+    u->vk_env = vcard(u, v, t)->env;
     tone_t *s = &v->t[t];
     if (!s->on) return;
     int mode = TPi(u, t, TP_TD_MODE);
@@ -751,6 +761,8 @@ static float ctl_src(const jn_t *u, int src)
 
 static void tone_control(jn_t *u, voice_t *v, int t, int n)
 {
+    u->vk_env = vcard(u, v, t)->env;
+    const swtd_vcm_card_t *vk = vcard(u, v, t);
     tone_t *s = &v->t[t];
     float sr = u->vsr, note = v->glide;
     float T[4], L[4];
@@ -827,6 +839,7 @@ static void tone_control(jn_t *u, voice_t *v, int t, int n)
     st += jc_pitch_level(pe) * pdepth + c_pitch;
     for (int k = 0; k < 2; k++) st += lf[k] * (jc_lfo_pitch(TPv(u, t, TP_LFO(k) + LF_PITCH)) + c_pl[k] * 2.0f);
     st += analog * (0.14f * drift + 0.05f * s->drift_ofs);
+    st += vk->cents * 0.01f;   /* (VCM) */
     float hz = 440.0f * powf(2.0f, (st - 69.0f) / 12.0f);
     hz = clampf(hz, 1.0f, sr * 0.45f);
     s->inc0 = s->inc0 < 0 ? hz / sr : s->inc1;
@@ -846,11 +859,11 @@ static void tone_control(jn_t *u, voice_t *v, int t, int n)
     float units = TPv(u, t, TP_CUTOFF) * 100.0f
                 + jc_kf_cut(TPv(u, t, TP_F_KF)) * (note - 60.0f) / 12.0f * 10.0f
                 + fe * jc_bip(TPv(u, t, TP_F_ENV)) * 100.0f * vel_scale(jc_bip(TPv(u, t, TP_F_VELO)), vc)
-                + c_cut + (u->bright_s - 0.5f) * 50.0f + analog * 1.2f * drift
+                + c_cut + (u->bright_s - 0.5f) * 50.0f + analog * 1.2f * drift + vk->cutoff * 10.0f
                 + (u->mpe && v->ch >= 2 ? v->mslide * 80.0f + v->mpress * 30.0f : 0.0f);   /* (MPE: slide, pressure) */
     for (int k = 0; k < 2; k++) units += lf[k] * (jc_bip(TPv(u, t, TP_LFO(k) + LF_TVF)) + c_fl[k]) * 30.0f;
     float fc = clampf(jc_cutoff_hz(units), 16.0f, 21000.0f);
-    float res = clampf(TPv(u, t, TP_RES) + c_res, 0, 1);
+    float res = clampf(TPv(u, t, TP_RES) + c_res + vk->reso, 0, 1);
     s->g0 = s->g1 > 0 ? s->g1 : tanf(PI * fc / sr);
     s->g1 = tanf(PI * fc / sr);
     s->k = 1.414f * (1.0f - 0.975f * powf(res, 0.8f));
@@ -871,6 +884,7 @@ static void tone_control(jn_t *u, voice_t *v, int t, int n)
     }
     float adr = v->adrift + (v->adrift_to - v->adrift) * v->drift_t;   /* (ANALOG FEEL moves the level too) */
     amp *= 1.0f + analog * 0.13f * adr;
+    amp *= vk->level;   /* (VCM) */
     /* the pan */
     int pm = TPi(u, t, TP_PAN_MODE), pkf = TPi(u, t, TP_PAN_KF);
     static const float PKF[15] = { -100, -70, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 70, 100 };
@@ -1432,4 +1446,13 @@ void jn_slide(jn_t *u, int ch, float x)
     if (!u->mpe || ch < 2 || ch > 16) return;
     u->ch_slide[ch] = (x < 0 ? 0 : x > 1 ? 1 : x) - 0.5f;
     for (int k = 0; k < JN_NVOICE; k++) if (u->v[k].ch == ch) u->v[k].mslide = u->ch_slide[ch];
+}
+
+/* VCM: 0..1 (0: every voice alike, as before) */
+void jn_vcm(jn_t *u, float amount)
+{
+    if (amount < 0) amount = 0; else if (amount > 1) amount = 1;
+    if (amount == u->vcm_amt) return;
+    u->vcm_amt = amount;
+    swtd_vcm_make(u->vcm, JN_NVOICE, JN_NTONE, swtd_vcm_seed("jein"), amount);
 }
