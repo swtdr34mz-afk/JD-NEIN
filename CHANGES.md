@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- Playing the same key quickly again now always starts a new note, also with a USER WAVE sample (it used to go on from where the last one was, or stay silent until it had faded).
 
 ## 0.8.2
 - MPE: switch it on in the patch menu (click the display) - each note its own pitch bend (48 semitones), pressure and slide (CC 74); saved with the project

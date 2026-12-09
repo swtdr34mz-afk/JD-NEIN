@@ -426,6 +426,7 @@ static void wave_switch(jn_t *u, voice_t *v, int t, tone_t *s)
 static void tone_fire(jn_t *u, voice_t *v, int t, int was)
 {
     tone_t *s = &v->t[t];
+    s->upos = 0;                                 /* (a USER WAVE sample starts from its beginning, every note) */
     float note = (float)v->note, vc = vcurve(TPi(u, t, TP_VCURVE), v->vel);
     float T[4], L[4];
     env_times(u, t, 0, note, vc, T, L); env_start(&s->pe, jc_bip(TPv(u, t, TP_PE_L0)), T, L, u->vsr);
@@ -622,10 +623,8 @@ static void jn_note_on_k(jn_t *u, int note, float vel)
     int held = 0;
     for (int i = 0; i < JN_NVOICE; i++) held |= u->v[i].active && u->v[i].gate;
     for (int i = 0; i < JN_NVOICE; i++)
-        if (u->v[i].active && u->v[i].note == note && u->v[i].fade_step <= 0) {
-            voice_begin(u, &u->v[i], note, vel, 1, held);
-            return;
-        }
+        if (u->v[i].active && u->v[i].note == note && u->v[i].gate && u->v[i].fade_step <= 0)
+            voice_release(u, &u->v[i]);   /* (the same key again: the old note lets go, a new voice plays - as a sampler does) */
     voice_t *v = find_voice(u);
     if (v->active) {
         v->fade_step = 1.0f / (0.003f * u->vsr);
