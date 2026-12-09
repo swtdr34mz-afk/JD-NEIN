@@ -165,10 +165,12 @@ void JnProcessor::setValue(int i, float v)
 /* ------------------------------------------------------------------------------------ MIDI --- */
 void JnProcessor::handleMidi(const juce::MidiMessage &m)
 {
-    if (m.isNoteOn()) { jn_note_on(engine, m.getNoteNumber(), m.getFloatVelocity()); midiActivity.store(1); }
+    const int ch = m.getChannel();
+    jn_mpe(engine, mpeOn.load() ? 1 : 0);
+    if (m.isNoteOn()) { jn_note_on_ch(engine, m.getNoteNumber(), m.getFloatVelocity(), ch); midiActivity.store(1); }
     else if (m.isNoteOff()) jn_note_off(engine, m.getNoteNumber());
-    else if (m.isPitchWheel()) jn_bend(engine, (float)(m.getPitchWheelValue() - 8192) / 8192.0f);
-    else if (m.isChannelPressure()) jn_pressure(engine, (float)m.getChannelPressureValue() / 127.0f);
+    else if (m.isPitchWheel()) jn_bend_ch(engine, (float)(m.getPitchWheelValue() - 8192) / 8192.0f, ch);
+    else if (m.isChannelPressure()) jn_pressure_ch(engine, (float)m.getChannelPressureValue() / 127.0f, ch);
     else if (m.isAftertouch()) jn_pressure(engine, (float)m.getAfterTouchValue() / 127.0f);
     else if (m.isController()) {
         int cc = m.getControllerNumber(), v = m.getControllerValue();
@@ -177,6 +179,7 @@ void JnProcessor::handleMidi(const juce::MidiMessage &m)
         else if (cc == 4) jn_foot(engine, (float)v / 127.0f);
         else if (cc == 11) jn_expression(engine, (float)v / 127.0f);
         else if (cc == 64) jn_sustain(engine, v >= 64);
+        else if (cc == 74 && mpeOn.load() && ch >= 2) jn_slide(engine, ch, (float)v / 127.0f);   /* (MPE slide: that note's) */
         else if (cc == 74) jn_brightness(engine, (float)v / 127.0f);   /* (around every tone's CUTOFF slider: never holds it) */
         else if (cc == 120 || cc == 123) jn_all_off(engine);
     } else if (m.isAllNotesOff()) jn_all_off(engine);
@@ -430,6 +433,7 @@ void JnProcessor::getStateInformation(juce::MemoryBlock &dest)
     xml->setAttribute("patchName", patchName(program));
     if (uiScale.load() > 0.0f) xml->setAttribute("uiScale", (double)uiScale.load());
     xml->setAttribute("palette", paletteShown.load());
+    xml->setAttribute("mpe", mpeOn.load());
     if (auto w = userWavesXml()) xml->addChildElement(w.release());
     copyXmlToBinary(*xml, dest);
 }
@@ -448,6 +452,7 @@ void JnProcessor::setStateInformation(const void *data, int size)
             if (patchName(i) == savedName) { program = i; break; }
     uiScale.store(xml->hasAttribute("uiScale") ? (float)juce::jlimit(0.4, 1.5, xml->getDoubleAttribute("uiScale")) : lastScale());
     paletteShown.store(xml->getBoolAttribute("palette", lastPalette()));
+    mpeOn.store(xml->getBoolAttribute("mpe", false));
     userWavesFromXml(xml->getChildByName("USERWAVES"));
     if (auto *w = xml->getChildByName("USERWAVES")) xml->removeChildElement(w, true);   /* (not a parameter) */
     apvts.replaceState(juce::ValueTree::fromXml(*xml));

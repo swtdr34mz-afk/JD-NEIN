@@ -207,6 +207,15 @@ int jn_active(const jn_t *u);
 float jn_tone_level(const jn_t *u, int tone);
 float jn_level(const jn_t *u);
 
+
+/* MPE: with it on, channels 2..16 are the notes' own - a note's bend (48 semitones), pressure and slide (CC 74) come
+   on its channel; channel 1 stays for everything */
+void jn_mpe(jn_t *u, int on);
+void jn_note_on_ch(jn_t *u, int note, float vel, int ch);   /* ch: 1..16 (0: none) */
+void jn_bend_ch(jn_t *u, float v, int ch);
+void jn_pressure_ch(jn_t *u, float v, int ch);
+void jn_slide(jn_t *u, int ch, float v);
+
 #ifdef __cplusplus
 }
 #endif

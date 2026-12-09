@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- MPE: switch it on in the patch menu (click the display) - each note its own pitch bend (48 semitones), pressure and slide (CC 74); saved with the project
 
 ## 0.8.1
 - The display shows the name of a loaded USER WAVE on its tone instead of the built-in wave's.
