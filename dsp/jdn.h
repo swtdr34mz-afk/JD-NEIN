@@ -198,6 +198,7 @@ void jn_expression(jn_t *u, float v);            /* CC 11, 0..1 */
 void jn_breath(jn_t *u, float v);                /* CC 2 */
 void jn_foot(jn_t *u, float v);                  /* CC 4 */
 void jn_brightness(jn_t *u, float v);            /* CC 74, 0..1: moves every tone's cutoff around its slider (0.5: none) */
+void jn_vcm(jn_t *u, float amount);              /* VCM, 0..1: each voice its own small, fixed character (0: off) */
 void jn_all_off(jn_t *u);
 void jn_render(jn_t *u, float *l, float *r, int n);
 

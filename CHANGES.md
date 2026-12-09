@@ -7,6 +7,9 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- New: VCM (program menu > VCM): every voice gets its own small, fixed character - a few cents off, a filter a little brighter or darker, envelopes a shade quicker or slower, a touch louder or quieter - like a real instrument built from voice cards. OFF by default, so existing sounds stay as they are
+- New: CLAP version in every download (Windows: put the .clap into C:\Program Files\Common Files\CLAP, Linux: ~/.clap; the Mac installer does it for you)
+<!-- no-announce -->
 
 ## 0.8.3
 - Playing the same key quickly again now always starts a new note, also with a USER WAVE sample (it used to go on from where the last one was, or stay silent until it had faded).
