@@ -134,6 +134,8 @@ typedef struct {
     float drift, drift_to, drift_t, adrift, adrift_to;
     unsigned rng;
     tone_t t[JN_NTONE];
+    int ch;                              /* MPE: its channel; its own bend, pressure, slide (around 0) */
+    float mbend, mpress, mslide;
 } voice_t;
 
 struct jn {
@@ -143,6 +145,8 @@ struct jn {
     voice_t v[JN_NVOICE];
     unsigned age;
     float bend, mod, after, expr, breath, foot, bright;
+    int mpe, note_ch;                    /* MPE on; the channel of the note being started */
+    float ch_bend[17], ch_press[17], ch_slide[17];   /* MPE: each channel's last (slide: around 0) */
     float ps[JN_NPARAM];                         /* the sliders as the sound follows them: a knob turned glides (no steps) */
     float bright_s, g_last, out_last;           /* (CC 74 and the levels, glided the same way) */
     int sustain;
@@ -529,6 +533,13 @@ static void voice_begin(jn_t *u, voice_t *v, int note, float vel, int retrigger,
     int porta = u->p[P_PORTA] > 0.5f, solo = u->p[P_SOLO] > 0.5f;
     int legato_only = Pi(u, P_PORTA_MODE) == 1;
     v->note = note; v->vel = vel;
+    {   /* MPE: a note on its own channel starts with that channel's bend, pressure and slide */
+        const int c_ = u->note_ch, own_ = u->mpe && c_ >= 2 && c_ <= 16;
+        v->ch = c_;
+        v->mbend = own_ ? u->ch_bend[c_] : 0.0f;
+        v->mpress = own_ ? u->ch_press[c_] : 0.0f;
+        v->mslide = own_ ? u->ch_slide[c_] : 0.0f;
+    }
     v->glide_to = (float)note;
     int glide = porta && from >= 0 && (!legato_only || held_before);
     if (!glide) v->glide = (float)note;
@@ -811,6 +822,7 @@ static void tone_control(jn_t *u, voice_t *v, int t, int n)
              + s->rand_ct / 100.0f + jc_tune(u->ps[P_TUNE]) / 100.0f + s->scoop;
     if (wv->kind == WK_ANALOG) st += ana * 0.035f;
     if (TPi(u, t, TP_BENDER)) st += u->bend >= 0 ? u->bend * lroundf(u->p[P_BEND_UP] * 12.0f) : u->bend * lroundf(u->p[P_BEND_DN] * 48.0f);
+    if (u->mpe && v->ch >= 2) st += v->mbend * 48.0f;   /* (MPE: the note's own bend) */
     float pdepth = (float)(TPi(u, t, TP_PE_DEPTH) - 12) / 12.0f * vel_scale(jc_bip(TPv(u, t, TP_PE_VELO)), vc);
     st += jc_pitch_level(pe) * pdepth + c_pitch;
     for (int k = 0; k < 2; k++) st += lf[k] * (jc_lfo_pitch(TPv(u, t, TP_LFO(k) + LF_PITCH)) + c_pl[k] * 2.0f);
@@ -834,7 +846,8 @@ static void tone_control(jn_t *u, voice_t *v, int t, int n)
     float units = TPv(u, t, TP_CUTOFF) * 100.0f
                 + jc_kf_cut(TPv(u, t, TP_F_KF)) * (note - 60.0f) / 12.0f * 10.0f
                 + fe * jc_bip(TPv(u, t, TP_F_ENV)) * 100.0f * vel_scale(jc_bip(TPv(u, t, TP_F_VELO)), vc)
-                + c_cut + (u->bright_s - 0.5f) * 50.0f + analog * 1.2f * drift;
+                + c_cut + (u->bright_s - 0.5f) * 50.0f + analog * 1.2f * drift
+                + (u->mpe && v->ch >= 2 ? v->mslide * 80.0f + v->mpress * 30.0f : 0.0f);   /* (MPE: slide, pressure) */
     for (int k = 0; k < 2; k++) units += lf[k] * (jc_bip(TPv(u, t, TP_LFO(k) + LF_TVF)) + c_fl[k]) * 30.0f;
     float fc = clampf(jc_cutoff_hz(units), 16.0f, 21000.0f);
     float res = clampf(TPv(u, t, TP_RES) + c_res, 0, 1);
@@ -1392,4 +1405,31 @@ jn_user_t *jn_user_set(jn_t *u, int tone, jn_user_t *w)
     jn_user_t *old = u->user[tone];
     u->user[tone] = w;
     return old;
+}
+
+/* ------------------------------------------------------------------------------------ MPE --- */
+void jn_mpe(jn_t *u, int on) { u->mpe = on ? 1 : 0; }
+void jn_note_on_ch(jn_t *u, int note, float vel, int ch)
+{
+    u->note_ch = ch >= 0 && ch <= 16 ? ch : 0;
+    jn_note_on(u, note, vel);
+    u->note_ch = 0;                      /* (what the arp starts later is nobody's channel) */
+}
+void jn_bend_ch(jn_t *u, float x, int ch)
+{
+    if (!u->mpe || ch < 2 || ch > 16) { jn_bend(u, x); return; }
+    u->ch_bend[ch] = x < -1 ? -1 : x > 1 ? 1 : x;
+    for (int k = 0; k < JN_NVOICE; k++) if (u->v[k].ch == ch) u->v[k].mbend = u->ch_bend[ch];
+}
+void jn_pressure_ch(jn_t *u, float x, int ch)
+{
+    if (!u->mpe || ch < 2 || ch > 16) { jn_pressure(u, x); return; }
+    u->ch_press[ch] = x < 0 ? 0 : x > 1 ? 1 : x;
+    for (int k = 0; k < JN_NVOICE; k++) if (u->v[k].ch == ch) u->v[k].mpress = u->ch_press[ch];
+}
+void jn_slide(jn_t *u, int ch, float x)
+{
+    if (!u->mpe || ch < 2 || ch > 16) return;
+    u->ch_slide[ch] = (x < 0 ? 0 : x > 1 ? 1 : x) - 0.5f;
+    for (int k = 0; k < JN_NVOICE; k++) if (u->v[k].ch == ch) u->v[k].mslide = u->ch_slide[ch];
 }
