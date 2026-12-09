@@ -1298,6 +1298,7 @@ void Panel::paintFace(juce::Graphics &g)
         g.setColour(Colour(0x70000000)); g.fillEllipse(cx - d * 0.5f - 7, cy - d * 0.5f - 6, d + 14, d + 14);
         g.setColour(Colour(0x16ffffff)); g.drawEllipse(cx - d * 0.5f - 7, cy - d * 0.5f - 5, d + 14, d + 14, 0.8f);
         float size = d + 28.0f;
+        g.setOpacity(1.0f);   /* (an image takes the last colour's alpha: the part must not be see-through) */
         g.drawImage(jn_art::dial(d, 0xD1A1u, faceScale), juce::Rectangle<float>(cx - size * 0.5f, cy - size * 0.5f, size, size), juce::RectanglePlacement::stretchToFit);
         /* the scale round it: dots */
         for (int k = 0; k < 24; k++) {
@@ -1343,6 +1344,7 @@ void Panel::paintFace(juce::Graphics &g)
             float r1 = R + (major ? 5.0f : 3.0f);
             g.drawLine(cx + std::sin(a) * R, cy - std::cos(a) * R, cx + std::sin(a) * r1, cy - std::cos(a) * r1, major ? 1.0f : 0.7f);
         }
+        g.setOpacity(1.0f);   /* (an image takes the last colour's alpha: the part must not be see-through) */
         g.drawImage(jn_art::knob(d, hashOf(k->label, k->getX(), k->getY()), faceScale), juce::Rectangle<float>(cx - size * 0.5f, cy - size * 0.5f, size, size),
                     juce::RectanglePlacement::stretchToFit);
     }
