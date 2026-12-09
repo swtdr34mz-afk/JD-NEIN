@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+
+## 0.8.3
 - Playing the same key quickly again now always starts a new note, also with a USER WAVE sample (it used to go on from where the last one was, or stay silent until it had faded).
 
 ## 0.8.2
