@@ -51,6 +51,7 @@ public:
     std::vector<UserPreset> userPresets;
     static juce::File presetFolder();
     void loadUserPresets();
+    void keepLegacyBank();
     int savePreset(const juce::String &name);
     /* a JD-990's patches from a SysEx file (.syx): each written as a user patch, the first one loaded; how many */
     int importSyx(const juce::File &file);

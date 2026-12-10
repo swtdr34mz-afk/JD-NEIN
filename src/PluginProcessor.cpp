@@ -2,6 +2,7 @@
  * Copyright (C) 2026 swtdr34mz (JD-NEIN) */
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "SwtdWelcome.h"
 #include "syx.h"
 #include <cmath>
 
@@ -52,6 +53,7 @@ JnProcessor::JnProcessor()
     engine = jn_new(44100.0f);
     uiScale.store(lastScale());
     paletteShown.store(lastPalette());
+    keepLegacyBank();
     loadUserPresets();
     setupRemote();
 }
@@ -261,11 +263,37 @@ juce::File JnProcessor::presetFolder()
     return userFolder().getChildFile("Patches");
 }
 
+/* the factory is now the INIT PATCH and three SIGNATURE sounds; a player who had the plugin before keeps the old bank,
+ * written once as their own into the Legacy folder (new players start without it). Their own are never touched. */
+void JnProcessor::keepLegacyBank()
+{
+    bool usedBefore = settingsFile().existsAsFile() || presetFolder().getParentDirectory().isDirectory();
+    if (!welcome::firstRun("JEIN", usedBefore))
+        return;
+    auto folder = presetFolder().getChildFile("Legacy");
+    if (!folder.createDirectory())
+        return;
+    std::vector<float> v((size_t)JN_NPARAM);
+    for (int k = 0; k < JN_NLEGACY; k++) {
+        jn_legacy_values(k, v.data());
+        juce::XmlElement xml("JDNPATCH");
+        xml.setAttribute("name", juce::String(JN_LEGACY[k].name));
+        xml.setAttribute("version", 1);
+        for (int i = 0; i < JN_NPARAM; i++) xml.setAttribute("p" + juce::String(i), (double)v[(size_t)i]);
+        auto f = folder.getChildFile(juce::String(k + 1).paddedLeft('0', 3) + " " + juce::File::createLegalFileName(JN_LEGACY[k].name) + ".jdn");
+        if (!f.existsAsFile())
+            xml.writeTo(f);
+    }
+}
+
 void JnProcessor::loadUserPresets()
 {
     userPresets.clear();
     auto files = presetFolder().findChildFiles(juce::File::findFiles, false, "*.jdn");
     files.sort();
+    auto old = presetFolder().getChildFile("Legacy").findChildFiles(juce::File::findFiles, false, "*.jdn");
+    old.sort();
+    files.addArray(old);   /* (the old bank after the player's own) */
     std::vector<float> def((size_t)JN_NPARAM);
     jn_preset_values(0, def.data());
     for (auto &f : files)

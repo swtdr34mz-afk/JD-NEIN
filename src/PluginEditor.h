@@ -11,6 +11,7 @@
 #include <thread>
 #include <atomic>
 #include "SectionZoom.h"
+#include "SwtdWelcome.h"
 
 juce::String jnValueText(int i, float v);
 
@@ -251,5 +252,6 @@ private:
     swtd::Tips tips { this, "jd-nein", kTips };
     swtd::ValueEntry values { this, tips };     /* Cmd/Ctrl-click a control: type its value */
     swtd::HelpButton help { "jd-nein" };
+    std::unique_ptr<welcome::Card> welcomeCard;   /* the first start of a new player (SwtdWelcome.h) */
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(JnEditor)
 };
