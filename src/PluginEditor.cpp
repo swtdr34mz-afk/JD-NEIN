@@ -1438,6 +1438,21 @@ JnEditor::JnEditor(JnProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p)
         if (auto *k = dynamic_cast<jn_ui::Control *>(&c)) { int i = k->index(); if (i >= 0 && i < (int)proc.getParameters().size()) f.param = proc.param(i); f.label = k->label; }
         return f;
     });
+    if (welcome::pending("JEIN")) {
+        welcome::Card::Info wi;
+        wi.plugin = "JEIN";
+        wi.title = "JEIN";
+        wi.glow = juce::Colour(0xff2fe3ff);
+        for (int i = 1; i < JN_NPRESETS && i <= 3; i++)
+            { juce::String n(JN_PRESETS[i].name); wi.signature.add(n.startsWith("SIG ") ? n.substring(4) : n); }
+        welcomeCard = std::make_unique<welcome::Card>(wi);
+        welcomeCard->onClose = [sp = juce::Component::SafePointer<JnEditor>(this)] {
+            if (sp != nullptr)
+                sp->welcomeCard.reset();
+        };
+        addAndMakeVisible(*welcomeCard);
+        welcomeCard->setBounds(getLocalBounds());
+    }
 }
 
 void JnEditor::showPalette(bool shown)
@@ -1461,6 +1476,8 @@ JnEditor::~JnEditor() { panel.onPalette = nullptr; JnProcessor::rememberScale(pr
 
 void JnEditor::resized()
 {
+    if (welcomeCard != nullptr)
+        welcomeCard->setBounds(getLocalBounds());
     help.place(0.195f, -0.181f, 0.012f);
     float s = (float)getWidth() / (float)jn_ui::Panel::W;
     zoom.resized();   /* (the panel's scale, or the zoomed section's) */

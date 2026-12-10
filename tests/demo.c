@@ -20,7 +20,7 @@ static void check(int ok, const char *what) { printf("  [%s] %s\n", ok ? " ok " 
 static void load(jn_t *u, int preset)
 {
     float v[JN_NPARAM];
-    jn_preset_values(preset, v);
+    jn_legacy_values(preset, v);
     for (int i = 0; i < JN_NPARAM; i++) jn_param(u, i, v[i]);
 }
 
@@ -89,6 +89,7 @@ static int wave_index(const char *name)
 
 int main(int argc, char **argv)
 {
+    check(JN_NPRESETS == 4, "factory: INIT + 3 SIGNATURE");
     int loud = argc > 1 && !strcmp(argv[1], "--loud");   /* (writes ../tools/loudness.txt: each patch's leveling) */
     FILE *lf = loud ? fopen("../tools/loudness.txt", "w") : 0;
     if (lf) fprintf(lf, "# each patch's loudness factor (tests/demo --loud)\nLOUD = {\n");
@@ -97,9 +98,9 @@ int main(int argc, char **argv)
     float *l = (float *)calloc(N, sizeof(float)), *r = (float *)calloc(N, sizeof(float));
     char what[200];
 
-    printf("the factory patches (%d)\n", JN_NPRESETS);
+    printf("the factory patches (%d)\n", JN_NLEGACY);
     double cpu = 0;
-    for (int p = 0; p < JN_NPRESETS; p++) {
+    for (int p = 0; p < JN_NLEGACY; p++) {
         jn_t *u = jn_new(SR);
         load(u, p);
         clock_t c0 = clock();
@@ -120,26 +121,26 @@ int main(int argc, char **argv)
             float lv = jn_get(u, P_LEVEL), target = 0.07f;
             float f = s.rms > 1e-5f ? (target / s.rms) * (lv / 0.8f) * (lv / 0.8f) : 1.0f;   /* (the level counts squared) */
             f = f < 0.2f ? 0.2f : f > 1.5625f ? 1.5625f : f;
-            fprintf(lf, "    %c%s%c: %.3f,\n", 39, JN_PRESETS[p].name, 39, f);
+            fprintf(lf, "    %c%s%c: %.3f,\n", 39, JN_LEGACY[p].name, 39, f);
         }
-        snprintf(what, sizeof what, "%2d %-16s peak %5.2f  rms %6.4f", p, JN_PRESETS[p].name, s.peak, s.rms);
+        snprintf(what, sizeof what, "%2d %-16s peak %5.2f  rms %6.4f", p, JN_LEGACY[p].name, s.peak, s.rms);
         check(!s.nan && s.peak > 0.02f && s.peak < 1.6f, what);
         /* everything let go: the voices end (the reverb's tail aside) */
         float tail[SR];
         float tr[SR];
         for (int k = 0; k < 30 && jn_active(u) > 0; k++) render(u, tail, tr, SR);
-        snprintf(what, sizeof what, "   %s: the voices end after their release", JN_PRESETS[p].name);
+        snprintf(what, sizeof what, "   %s: the voices end after their release", JN_LEGACY[p].name);
         check(jn_active(u) == 0, what);
         char path[128], name[40];
-        snprintf(name, sizeof name, "%s", JN_PRESETS[p].name);
+        snprintf(name, sizeof name, "%s", JN_LEGACY[p].name);
         for (char *c = name; *c; c++) if (*c == ' ' || *c == '/' || *c == '.') *c = '_';
         snprintf(path, sizeof path, "out/%02d-%s.wav", p, name);
         wav(path, l, r, N);
         jn_free(u);
     }
     if (lf) { fprintf(lf, "}\n"); fclose(lf); }
-    printf("  CPU: %.1f %% of real time for a patch (12 s, the chord and the line)\n", 100.0 * cpu / JN_NPRESETS / 12.0);
-    check(cpu / JN_NPRESETS / 12.0 < 0.25, "the CPU: below 25 % of real time on one core");
+    printf("  CPU: %.1f %% of real time for a patch (12 s, the chord and the line)\n", 100.0 * cpu / JN_NLEGACY / 12.0);
+    check(cpu / JN_NLEGACY / 12.0 < 0.25, "the CPU: below 25 % of real time on one core");
 
     printf("the voices\n");
     {
@@ -162,7 +163,7 @@ int main(int argc, char **argv)
     printf("the key ranges\n");
     {
         int p = -1;
-        for (int i = 0; i < JN_NPRESETS; i++) if (!strcmp(JN_PRESETS[i].name, "Split Bass/Pad")) p = i;
+        for (int i = 0; i < JN_NLEGACY; i++) if (!strcmp(JN_LEGACY[i].name, "Split Bass/Pad")) p = i;
         jn_t *u = jn_new(SR);
         load(u, p);
         jn_note_on(u, 40, 1); render(u, l, r, SR / 4);
@@ -404,12 +405,12 @@ int main(int argc, char **argv)
        with the same keys on the new patch alone, so a patch that rings on by design does not count */
     {
         static float hl[1024], hr[1024], hv[JN_NPARAM];
-        for (int k = 0; k < JN_NPRESETS; k++) {
-            int k2 = (k + 1) % JN_NPRESETS;
+        for (int k = 0; k < JN_NLEGACY; k++) {
+            int k2 = (k + 1) % JN_NLEGACY;
             double res[2];
             for (int pass = 0; pass < 2; pass++) {
                 jn_t *w = jn_new(SR);
-                jn_preset_values(pass ? k2 : k, hv);
+                jn_legacy_values(pass ? k2 : k, hv);
                 for (int i = 0; i < JN_NPARAM; i++) jn_param(w, i, hv[i]);
                 double s2 = 0;
                 int total = SR / 10 + (pass ? 0 : SR / 10) + SR / 20 + SR * 12 + SR / 10;
@@ -417,7 +418,7 @@ int main(int argc, char **argv)
                     if (step == 0) { int M = SR / 10; while (M > 0) { int m = M > 1024 ? 1024 : M; jn_render(w, hl, hr, m); M -= m; t += m; } continue; }
                     if (step == 1) { jn_note_on(w, 60, 0.8f); jn_note_on(w, 64, 0.8f); int M = SR / 10; while (M > 0) { int m = M > 1024 ? 1024 : M; jn_render(w, hl, hr, m); M -= m; t += m; } continue; }
                     if (step == 2) {
-                        if (!pass) { jn_preset_values(k2, hv); for (int i = 0; i < JN_NPARAM; i++) jn_param(w, i, hv[i]); }
+                        if (!pass) { jn_legacy_values(k2, hv); for (int i = 0; i < JN_NPARAM; i++) jn_param(w, i, hv[i]); }
                         int M = SR / 20; while (M > 0) { int m = M > 1024 ? 1024 : M; jn_render(w, hl, hr, m); M -= m; t += m; }
                         jn_note_off(w, 60); jn_note_off(w, 64);
                         continue;
@@ -448,7 +449,7 @@ int main(int argc, char **argv)
         static float fl[64], fr[64], pv[JN_NPARAM];
         for (int it = 0; it < 120; it++) {
             jn_t *w = jn_new(48000.0f);
-            jn_preset_values(it % JN_NPRESETS, pv);
+            jn_legacy_values(it % JN_NLEGACY, pv);
             for (int i = 0; i < JN_NPARAM; i++) jn_param(w, i, it >= 30 ? RNDV(i) : pv[i]);
             NOTE(48); NOTE(55); NOTE(60); NOTE(64);
             for (int b = 0; b < 48000 / 64; b++) {
@@ -489,7 +490,7 @@ int main(int argc, char **argv)
         const char *worstWhat = "";
         for (unsigned e = 0; e < sizeof evs / sizeof evs[0]; e++) {
             jn_t *w = jn_new(48000.0f);
-            jn_preset_values(0, pv);
+            jn_legacy_values(0, pv);
             pv[evs[e].p] = evs[e].from;
             for (int i = 0; i < JN_NPARAM; i++) jn_param(w, i, pv[i]);
             NOTE(48); NOTE(55); NOTE(60);

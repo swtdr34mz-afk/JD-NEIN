@@ -1072,7 +1072,7 @@ static const jn_set_t S59[] = {  /* Enhanced Pluck */
     { P_RV_HF, 11.0f }, { P_RV_LEVEL, 0.24f }, { P_LEVEL, 0.99984f }, { -1, 0 }
 };
 
-const jn_preset_t JN_PRESETS[] = {
+const jn_preset_t JN_LEGACY[] = {
     { "INIT", "INIT", S0 },
     { "Dawn Sweep", "PAD", S1 },
     { "Night Pizz", "KEY", S2 },
@@ -1134,12 +1134,28 @@ const jn_preset_t JN_PRESETS[] = {
     { "Spectrum Keys", "KEY", S58 },
     { "Enhanced Pluck", "KEY", S59 },
 };
-const int JN_NPRESETS = (int)(sizeof JN_PRESETS / sizeof JN_PRESETS[0]);
+const int JN_NLEGACY = (int)(sizeof JN_LEGACY / sizeof JN_LEGACY[0]);
 
-void jn_preset_values(int i, float *out)
+void jn_legacy_values(int i, float *out)
 {
     for (int p = 0; p < JN_NPARAM; p++) out[p] = jn_param_info(p)->def;
     for (int t = 1; t < JN_NTONE; t++) out[TP(t, TP_ON)] = 0;     /* (INIT: tone A alone) */
-    if (i < 0 || i >= JN_NPRESETS) return;
-    for (const jn_set_t *s = JN_PRESETS[i].set; s->p >= 0; s++) out[s->p] = s->v;
+    if (i < 0 || i >= JN_NLEGACY) return;
+    for (const jn_set_t *s = JN_LEGACY[i].set; s->p >= 0; s++) out[s->p] = s->v;
+}
+
+/* the factory: the INIT PATCH and three SIGNATURE sounds to learn from (Dawn Sweep pad, Analog Brass poly, Fat Sub bass) -
+ * the rest is the player's to make. LEGACY (JN_LEGACY): the old bank, kept as their own programs for players who had it
+ * (written once to a Legacy folder), for the MPC and the tests. */
+const jn_preset_t JN_PRESETS[] = {
+    { "Init Patch", "INIT", S0 },
+    { "Dawn Sweep", "SIGNATURE", S1 },
+    { "Analog Brass", "SIGNATURE", S10 },
+    { "Fat Sub", "SIGNATURE", S34 },
+};
+const int JN_NPRESETS = 4;
+static const int JN_PICK[4] = {0, 1, 10, 34};
+void jn_preset_values(int i, float *out)
+{
+    jn_legacy_values(JN_PICK[i < 0 || i >= 4 ? 0 : i], out);
 }
