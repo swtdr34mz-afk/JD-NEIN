@@ -8,6 +8,8 @@ Discord post follow.
 
 ## Unreleased
 
+- Your own files (presets, settings) now live together in one main folder, Documents/swtdr34mz/<plugin>, instead of a folder per plugin directly in Documents. An existing folder moves in by itself on the first start. <!-- no-announce -->
+
 ## 0.9.4
 - The power switch works now: off, the synth goes silent with a short fade, the rack goes dark and it stops using CPU; saved with the project <!-- no-announce -->
 
