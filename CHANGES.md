@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- The power switch works now: off, the synth goes silent with a short fade, the rack goes dark and it stops using CPU; saved with the project <!-- no-announce -->
 
 ## 0.9.3
 - Your own presets come back: sounds saved in another place (an older name of the plugin's folder, or Documents/AppData when one of them was blocked on a start) are gathered once into your presets, folders included; nothing is overwritten or deleted <!-- no-announce -->
