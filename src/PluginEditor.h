@@ -7,6 +7,7 @@
  * JD's own. Drawn at 2000 x 1100, scaled to the window. */
 #pragma once
 #include "TipsText.h"
+#include "ManualText.h"
 #include "PluginProcessor.h"
 #include <thread>
 #include <atomic>
