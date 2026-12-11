@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (JD-NEIN) */
 #include "PluginProcessor.h"
+#include "SwtdPresets.h"
 #include "PluginEditor.h"
 #include "SwtdWelcome.h"
 #include "syx.h"
@@ -289,11 +290,9 @@ void JnProcessor::keepLegacyBank()
 void JnProcessor::loadUserPresets()
 {
     userPresets.clear();
-    auto files = presetFolder().findChildFiles(juce::File::findFiles, false, "*.jdn");
-    files.sort();
-    auto old = presetFolder().getChildFile("Legacy").findChildFiles(juce::File::findFiles, false, "*.jdn");
-    old.sort();
-    files.addArray(old);   /* (the old bank after the player's own) */
+    userCategories.clear();
+    /* every subfolder is a category (Bass, Pads ...); loose files first, the old bank (Legacy) last */
+    auto files = swtd::presets::files(presetFolder(), "*.jdn");
     std::vector<float> def((size_t)JN_NPARAM);
     jn_preset_values(0, def.data());
     for (auto &f : files)
@@ -306,6 +305,7 @@ void JnProcessor::loadUserPresets()
             for (int i = 0; i < JN_NPARAM; i++)
                 u.v[(size_t)i] = juce::jlimit(0.0f, jn_param_max(i), (float)xml->getDoubleAttribute("p" + juce::String(i), def[(size_t)i]));
             userPresets.push_back(std::move(u));
+            userCategories.push_back(swtd::presets::categoryOf(f, presetFolder()));
         }
 }
 

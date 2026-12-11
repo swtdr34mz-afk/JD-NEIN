@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (JD-NEIN) */
 #include "PluginEditor.h"
+#include "SwtdPresets.h"
 #include "BinaryData.h"
 #include "Art.h"
 #include <cmath>
@@ -721,8 +722,9 @@ void Panel::choosePatch()
     }
     if (!proc.userPresets.empty()) {
         juce::PopupMenu sub;
-        for (int i = 0; i < (int)proc.userPresets.size(); i++)
-            sub.addItem(JN_NPRESETS + i + 1, patchNumber(proc, JN_NPRESETS + i) + "  " + proc.userPresets[(size_t)i].name, true, JN_NPRESETS + i == cur);
+        swtd::presets::addGrouped(sub, proc.userCategories, cur - JN_NPRESETS, [&](juce::PopupMenu &t, int i) {
+            t.addItem(JN_NPRESETS + i + 1, patchNumber(proc, JN_NPRESETS + i) + "  " + proc.userPresets[(size_t)i].name, true, JN_NPRESETS + i == cur);
+        });
         m.addSubMenu("USER", sub);
     }
     m.addSeparator();
