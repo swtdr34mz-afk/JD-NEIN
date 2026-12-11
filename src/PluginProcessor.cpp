@@ -198,6 +198,15 @@ void JnProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     int n = buffer.getNumSamples();
     if (!sl.isLocked()) { buffer.clear(); return; }
     keyboardState.processNextMidiBuffer(midi, 0, n, true);
+    /* POWER off: once the fade is done, silence - no notes, nothing computed */
+    const bool on = powerOn.load();
+    if (!on && powerGain <= 0.0f) {
+        if (!powerDark) { jn_all_off(engine); powerDark = true; }
+        buffer.clear(); meter.store(0); voices.store(0);
+        for (int t = 0; t < JN_NTONE; t++) toneMeter[t].store(0);
+        return;
+    }
+    powerDark = false;
     sendParams(false);
     if (panicRequest.exchange(0)) jn_all_off(engine);
     if (auto *vp = apvts.getRawParameterValue("vcm")) jn_vcm(engine, vp->load() / 100.0f);
@@ -216,6 +225,16 @@ void JnProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     if (pos < n) jn_render(engine, l + pos, r + pos, n - pos);
     if (buffer.getNumChannels() == 1) for (int i = 0; i < n; i++) l[i] = 0.5f * (l[i] + r[i]);
     for (int c = 2; c < buffer.getNumChannels(); c++) buffer.clear(c, 0, n);
+    /* (POWER switched: a 20 ms fade, no click) */
+    if (!on || powerGain < 1.0f) {
+        const float step = 1.0f / (0.02f * (float)juce::jmax(8000.0, getSampleRate()));
+        float *rr = buffer.getNumChannels() > 1 ? r : nullptr;
+        for (int i = 0; i < n; i++) {
+            powerGain = on ? juce::jmin(1.0f, powerGain + step) : juce::jmax(0.0f, powerGain - step);
+            l[i] *= powerGain;
+            if (rr) rr[i] *= powerGain;
+        }
+    }
     for (int t = 0; t < JN_NTONE; t++) toneMeter[t].store(jn_tone_level(engine, t));
     meter.store(jn_level(engine));
     voices.store(jn_active(engine));
@@ -466,6 +485,7 @@ void JnProcessor::getStateInformation(juce::MemoryBlock &dest)
     if (uiScale.load() > 0.0f) xml->setAttribute("uiScale", (double)uiScale.load());
     xml->setAttribute("palette", paletteShown.load());
     xml->setAttribute("mpe", mpeOn.load());
+    xml->setAttribute("power", powerOn.load());
     if (auto w = userWavesXml()) xml->addChildElement(w.release());
     copyXmlToBinary(*xml, dest);
 }
@@ -485,6 +505,7 @@ void JnProcessor::setStateInformation(const void *data, int size)
     uiScale.store(xml->hasAttribute("uiScale") ? (float)juce::jlimit(0.4, 1.5, xml->getDoubleAttribute("uiScale")) : lastScale());
     paletteShown.store(xml->getBoolAttribute("palette", lastPalette()));
     mpeOn.store(xml->getBoolAttribute("mpe", false));
+    powerOn.store(xml->getBoolAttribute("power", true));
     userWavesFromXml(xml->getChildByName("USERWAVES"));
     if (auto *w = xml->getChildByName("USERWAVES")) xml->removeChildElement(w, true);   /* (not a parameter) */
     apvts.replaceState(juce::ValueTree::fromXml(*xml));

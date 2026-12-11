@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- The power switch works now: off, the synth goes silent with a short fade, the rack goes dark and it stops using CPU; saved with the project <!-- no-announce -->
 
 ## 0.9.2
 - Mac: the standalone app no longer crashes when you press "Bluetooth MIDI" in the Audio/MIDI settings - macOS now asks once for Bluetooth access and Bluetooth MIDI devices work <!-- no-announce -->
