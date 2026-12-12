@@ -939,7 +939,7 @@ void Panel::build()
     };
 
     /* =============================================================== the rack unit =========== */
-    /* the left: POWER (always on: it is a plugin), PHONES, VOLUME */
+    /* the left: POWER (off: silent and dark), PHONES, VOLUME */
     knob(G(P_VOLUME), "VOLUME", 300, 300, 58);
     /* PALETTE: the editor under the rack shown or hidden (only the rack: a small window); its LED lit while shown */
     {
@@ -958,6 +958,18 @@ void Panel::build()
     text(300, 254, "VOLUME", 11.0f);
     text(196, 254, "PHONES", 11.0f);
     text(112, 226, "POWER", 11.0f);
+    {   /* the POWER switch (drawn on the face; this is where it is pressed) */
+        struct PowerSwitch : juce::Component {
+            std::function<void()> onPress;
+            void mouseDown(const juce::MouseEvent &) override { if (onPress) onPress(); }
+        };
+        auto *pw = new PowerSwitch();
+        owned.emplace_back(pw); addAndMakeVisible(pw);
+        pw->setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        pw->setTitle("power on/off");
+        pw->onPress = [this] { proc.powerOn.store(!proc.powerOn.load()); repaint(); };
+        pw->setBounds(90, 238, 44, 66);
+    }
 
     /* the LCD */
     addAndMakeVisible(lcd);
@@ -1375,6 +1387,22 @@ void Panel::paintFace(juce::Graphics &g)
         g.setColour(t.c.withAlpha(0.8f + 0.18f * (float)((h >> 9) & 255) / 255.0f));
         g.drawText(t.s, r, just);
     }
+}
+
+void Panel::paintOverChildren(juce::Graphics &g)
+{
+    if (proc.powerOn.load()) return;
+    /* POWER off: every light out, the rack in the dark - the switch itself flipped down */
+    const juce::Rectangle<int> sw(90, 238, 44, 66);
+    g.saveState();
+    g.excludeClipRegion(sw);
+    g.setColour(juce::Colour(0xc0000000));
+    g.fillRect(getLocalBounds());
+    g.restoreState();
+    g.saveState();
+    g.reduceClipRegion(sw);
+    jn_art::rocker(g, { 96, 244, 32, 54 }, false);
+    g.restoreState();
 }
 
 void Panel::paint(juce::Graphics &g)
