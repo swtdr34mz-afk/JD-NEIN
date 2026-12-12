@@ -835,13 +835,15 @@ Button *Panel::button(const juce::String &label, float x, float y, float w, floa
 /* the folder a file was last loaded from (kept for every instance and the next session) */
 static juce::File lastFolder(const char *key)
 {
-    juce::File f(swtd::HelpSettings::file().getValue(juce::String("jein.") + key));
+    juce::PropertiesFile pf(swtd::HelpSettings::options());   /* opened, read, closed: no static file (FL hang) */
+    juce::File f(pf.getValue(juce::String("jein.") + key));
     return f.isDirectory() ? f : juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
 }
 static void rememberFolder(const char *key, const juce::File &file)
 {
-    swtd::HelpSettings::file().setValue(juce::String("jein.") + key, file.getParentDirectory().getFullPathName());
-    swtd::HelpSettings::file().saveIfNeeded();
+    juce::PropertiesFile pf(swtd::HelpSettings::options());
+    pf.setValue(juce::String("jein.") + key, file.getParentDirectory().getFullPathName());
+    pf.saveIfNeeded();
 }
 
 void Panel::chooseSyx()
