@@ -218,6 +218,43 @@ jobs:
             JEIN-*.tar.gz
             JEIN-*.pkg
 
+  # the finished Mac download loaded for real on an Apple Silicon Mac (the build runs on Intel, which never loads the
+  # arm64 part): VST3 with pluginval and AU with auval, as a player who updates would have it - old folders of earlier
+  # versions in Documents first, then a second start. A plugin that does not load stops the PR here (red build).
+  mac-load:
+    needs: [plan, build]
+    if: ${{ needs.plan.outputs.mac == 'true' && !inputs.only_mac }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: JEIN-macOS
+      - name: load like a player who updates
+        shell: bash
+        run: |
+          set -e
+          ditto -x -k JEIN-macOS.zip .
+          d=JEIN-macOS
+          uname -m; lipo -info "$d/JEIN.vst3/Contents/MacOS/JEIN"
+          codesign --verify --deep --strict "$d/JEIN.vst3" && codesign --verify --deep --strict "$d/JEIN.component"
+          # what earlier versions left in Documents (own presets, settings) - the update moves it on the first start
+          for n in JEIN JD-NEIN; do mkdir -p ~/Documents/$n/Patches/Bass; echo '<x/>' > ~/Documents/$n/settings.xml
+            echo test > ~/Documents/$n/Patches/Bass/old-$n.jdn; done
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o pv.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
+          ditto -x -k pv.zip .
+          pv=pluginval.app/Contents/MacOS/pluginval
+          for start in 1 2; do
+            echo "--- VST3, start $start"
+            $pv --strictness-level 5 --timeout-ms 300000 --validate "$d/JEIN.vst3"
+          done
+          ls -R ~/Documents/swtdr34mz | head -20
+          echo "--- AU"
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$d/JEIN.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aumu JdNn Swtd
+
   # a release whose Mac build never got a Mac (GitHub's Macs of that kind all busy): the Mac again, on the other kind
   mac-fallback:
     needs: [plan, build]
