@@ -151,6 +151,7 @@ void JnProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     for (int i = 0; i < JN_NPARAM; i++) sent[i] = -1.0f;
     sendParams(true);
     keyboardState.reset();
+    std::fill(std::begin(mpeHeld), std::end(mpeHeld), 0);   /* (a lost note-off must not switch MPE on later) */
 }
 
 void JnProcessor::sendParams(bool all)
@@ -212,7 +213,6 @@ void JnProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     const juce::ScopedTryLock sl(stateLock);
     int n = buffer.getNumSamples();
     if (!sl.isLocked()) { buffer.clear(); return; }
-    keyboardState.processNextMidiBuffer(midi, 0, n, true);
     /* POWER off: once the fade is done, silence - no notes, nothing computed */
     const bool on = powerOn.load();
     if (!on && powerGain <= 0.0f) {
