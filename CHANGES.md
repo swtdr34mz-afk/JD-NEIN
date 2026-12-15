@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+
+## 0.9.15
 - New: TONE LINK, like the JD-08: Shift-click (or Cmd/Ctrl-click) more TONE SELECT buttons and one move edits all the lit tones, also from your DAW automation. A plain click edits one tone again. The tone switches stay per tone.
 
 ## 0.9.14
