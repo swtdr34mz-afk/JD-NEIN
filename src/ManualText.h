@@ -10,7 +10,7 @@ static const swtd::ManLine kManual[] = {
     { 'R', "STEP 3 Play", "Play your keyboard. Then grab the CUTOFF slider in the orange TVF section. That's it. You're a synth player now. Some of us never will be." },
     { 'H', "One sound = four synths", "" },
     { 'P', "Every patch has four tones: A, B, C and D. Each tone is a complete synth with its own wave, filter and volume. Stack them and you get the huge JD sound.", "" },
-    { 'R', "TONE SELECT A-D", "Which tone the sliders change. The lit one." },
+    { 'R', "TONE SELECT A-D", "Which tone the sliders change. The lit one. Shift-click more of them: TONE LINK, one move edits all the lit tones (also from DAW automation)." },
     { 'R', "TONE SW A-D", "Switches a tone on or off. Great for hearing what each one does." },
     { 'H', "The panel, section by section", "" },
     { 'P', "Below the rack is the palette: every important control as a slider, in coloured groups. They change the tone you picked with TONE SELECT.", "" },

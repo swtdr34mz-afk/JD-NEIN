@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (JD-NEIN) */
 #include "PluginProcessor.h"
+#include "../dsp/link.h"
 #include "SwtdPresets.h"
 #include "PluginEditor.h"
 #include "SwtdWelcome.h"
@@ -49,6 +50,10 @@ JnProcessor::JnProcessor()
         params.push_back(apvts.getParameter(paramId(i)));
         raw.push_back(apvts.getRawParameterValue(paramId(i)));
         sent[i] = -1.0f;
+    }
+    for (int i = 0; i < TP(JN_NTONE, 0); i++) {
+        linkListeners.push_back(std::make_unique<LinkListener>(*this, i));
+        params[(size_t)i]->addListener(linkListeners.back().get());
     }
     for (int t = 0; t < JN_NTONE; t++) toneMeter[t].store(0);
     engine = jn_new(44100.0f);
@@ -132,6 +137,7 @@ void JnProcessor::rememberScale(float s)
 
 JnProcessor::~JnProcessor()
 {
+    for (auto &l : linkListeners) params[(size_t)l->index]->removeListener(l.get());
     for (auto &p : pendingUser) jn_user_free(p.exchange(nullptr));
     jn_free(engine);
 }
@@ -268,6 +274,7 @@ void JnProcessor::setCurrentProgram(int index)
 void JnProcessor::loadPatch(int index)
 {
     if (index < 0 || index >= numPatches()) return;
+    Bulk b(bulk);
     program = index;
     if (index < JN_NPRESETS) hostProgram = index;
     std::vector<float> v((size_t)JN_NPARAM);
@@ -453,8 +460,22 @@ void JnProcessor::userWavesFromXml(const juce::XmlElement *x)
         if (!had[t] && userWave[t].data.size() >= 2) setUserWave(t, UserWave());
 }
 
+void JnProcessor::linkEdit(int i, float v01)
+{
+    static thread_local bool inside = false;     /* (our own writes below come back here) */
+    if (inside || bulk.load() > 0) return;
+    int out[JN_NTONE];
+    const int n = jn_link_targets(toneLink.load(), i, out);
+    if (n == 0) return;
+    inside = true;
+    for (int k = 0; k < n; k++)
+        if (auto *p = params[(size_t)out[k]]; p->getValue() != v01) p->setValueNotifyingHost(v01);
+    inside = false;
+}
+
 void JnProcessor::copyTone(int from, int to)
 {
+    Bulk b(bulk);
     if (from == to) return;
     for (int i = 0; i < TP_COUNT; i++) setValue(TP(to, i), value(TP(from, i)));
 }
@@ -471,6 +492,7 @@ void JnProcessor::getStateInformation(juce::MemoryBlock &dest)
     if (uiScale.load() > 0.0f) xml->setAttribute("uiScale", (double)uiScale.load());
     xml->setAttribute("palette", paletteShown.load());
     xml->setAttribute("mpe", mpeOn.load());
+    xml->setAttribute("toneLink", toneLink.load());
     xml->setAttribute("power", powerOn.load());
     if (auto w = userWavesXml()) xml->addChildElement(w.release());
     copyXmlToBinary(*xml, dest);
@@ -480,6 +502,8 @@ void JnProcessor::setStateInformation(const void *data, int size)
 {
     std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, size));
     if (!xml || !xml->hasTagName(apvts.state.getType())) return;
+    Bulk b(bulk);
+    toneLink.store(xml->getIntAttribute("toneLink", 0) & 0xF);
     program = juce::jlimit(0, numPatches() - 1, xml->getIntAttribute("program", 0));
     hostProgram = juce::jlimit(0, JN_NPRESETS - 1, xml->getIntAttribute("hostProgram", program < JN_NPRESETS ? program : 0));
     if (program < JN_NPRESETS) hostProgram = program;
