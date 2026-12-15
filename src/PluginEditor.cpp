@@ -978,9 +978,30 @@ void Panel::build()
     for (int t = 0; t < JN_NTONE; t++) {
         float x = 1200.0f + (float)t * 70.0f;
         juce::String n = juce::String::charToString((juce::juce_wchar)('A' + t));
-        auto *s = button("SEL " + n, x, 136, 54, 34, [this, t] { proc.setValue(P_EDIT_TONE, (float)t); setMode(mode == PLAY ? PLAY : mode); });
+        /* TONE SELECT: a click edits that tone alone; Shift/Cmd/Ctrl-click links tones (TONE LINK, like the JD-08):
+           an edit on one of them goes to all of them, also from the DAW's automation */
+        auto *s = button("SEL " + n, x, 136, 54, 34, [this, t] {
+            const auto mods = juce::ModifierKeys::currentModifiers;
+            if (mods.isShiftDown() || mods.isCommandDown() || mods.isCtrlDown()) {
+                int m = proc.toneLink.load();
+                if (m == 0) m = 1 << tone();
+                m ^= 1 << t;
+                if (m == 0) m = 1 << t;
+                proc.toneLink.store(m);
+                if ((m >> t) & 1) proc.setValue(P_EDIT_TONE, (float)t);
+                else proc.setValue(P_EDIT_TONE, (float)juce::findHighestSetBit((juce::uint32)m));
+            } else {
+                proc.toneLink.store(0);
+                proc.setValue(P_EDIT_TONE, (float)t);
+            }
+            setMode(mode == PLAY ? PLAY : mode);
+        });
         s->cap = n;
-        withLed(s, [this, t] { return tone() == t ? 1.0f : 0.0f; });
+        withLed(s, [this, t] {
+            if (tone() == t) return 1.0f;
+            const int m = proc.toneLink.load();
+            return (m & (m - 1)) != 0 && ((m >> t) & 1) ? 0.6f : 0.0f;    /* linked: lit a little less */
+        });
         auto *w = button("SW " + n, x, 252, 54, 34, [this, t] {
             int p = TP(t, TP_ON);
             proc.param(p)->beginChangeGesture(); proc.setValue(p, proc.value(p) > 0.5f ? 0.0f : 1.0f); proc.param(p)->endChangeGesture();

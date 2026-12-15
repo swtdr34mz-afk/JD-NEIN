@@ -67,6 +67,12 @@ public:
     void userWavesFromXml(const juce::XmlElement *x);      /* (null: none) */
     /* a tone copied onto another (the display's TONE COPY) */
     void copyTone(int from, int to);
+    struct Bulk {                                /* loading a patch/state/copy: no linking meanwhile */
+        explicit Bulk(std::atomic<int> &c) : n(c) { ++n; }
+        ~Bulk() { --n; }
+        std::atomic<int> &n;
+    };
+    std::atomic<int> bulk{0};
 
     juce::AudioProcessorValueTreeState apvts;
     static juce::String paramId(int i) { return "p" + juce::String(i); }
@@ -80,6 +86,9 @@ public:
     std::atomic<bool> powerOn{true};           /* the panel's POWER switch: off, the synth is silent and computes nothing (saved with the project) */
     float powerGain = 1.0f;                    /* (the fade when POWER is switched, no click) */
     bool powerDark = false;
+    /* TONE LINK: the tones edited together (bit t = tone t; fewer than two: off). Not part of a patch, saved with the
+       project. An edit on one linked tone - from the panel, the DAW's automation or MIDI - goes to the others. */
+    std::atomic<int> toneLink{0};
     std::atomic<bool> mpeOn{false};            /* MPE: each note its own bend, pressure and slide (saved with the project) */
     int mpeHeld[17] = {}, mpeRpn[17][2] = {};   /* (MPE detection) */
     std::atomic<bool> paletteShown{true};      /* the palette under the rack shown (false: only the rack), saved with the project */
@@ -95,6 +104,14 @@ public:
     std::atomic<int> midiActivity{0};
 
 private:
+    struct LinkListener : juce::AudioProcessorParameter::Listener {
+        JnProcessor &proc; int index;
+        LinkListener(JnProcessor &p, int i) : proc(p), index(i) {}
+        void parameterValueChanged(int, float v) override { proc.linkEdit(index, v); }
+        void parameterGestureChanged(int, bool) override {}
+    };
+    std::vector<std::unique_ptr<LinkListener>> linkListeners;
+    void linkEdit(int i, float v01);
     void setUserWave(int tone, UserWave w);
     std::atomic<jn_user_t *> pendingUser[JN_NTONE] {};    /* (handed to the engine at a block's start) */
     std::atomic<bool> pendingUserSet[JN_NTONE] {};

@@ -4,6 +4,7 @@
 #include "SwtdHelp.h"
 
 static const swtd::TipText kTips[] = {
+    { "SEL", u8"Edit this tone. Shift-click more tones: TONE LINK, one move edits them all." },
     { "WG WAVEFORM", u8"Pick one of 89 waves. The display shows its name." },
     { "WAVEFORM", u8"Pick one of 89 waves. The display shows its name." },
     { "WG COARSE", u8"Tune in semitones." },

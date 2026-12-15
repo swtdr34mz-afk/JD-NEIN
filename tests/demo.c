@@ -4,6 +4,7 @@
  * clipping far over 0 dBFS, the voices ending after their release; the structures, SOLO, the key ranges, the
  * effects; the CPU. Every patch also written as a WAV (out/NN-name.wav) to listen to.
  *   cc -O2 -o demo demo.c ../dsp/[a-z]*.c -lm && ./demo                                                                */
+#include "../dsp/link.h"
 #include "../dsp/jdn.h"
 #include "../dsp/presets.h"
 #include "../dsp/syx.h"
@@ -89,6 +90,16 @@ static int wave_index(const char *name)
 
 int main(int argc, char **argv)
 {
+    {   /* TONE LINK: an edit on a linked tone goes to the other linked tones, never the tone switch, nothing unlinked */
+        int out[JN_NTONE];
+        check(jn_link_targets(0x5, TP(0, TP_CUTOFF), out) == 1 && out[0] == TP(2, TP_CUTOFF), "tone link: A+C, A's cutoff -> C's");
+        check(jn_link_targets(0xF, TP(1, TP_RES), out) == 3, "tone link: all four, B's resonance -> A, C, D");
+        check(jn_link_targets(0xF, TP(1, TP_ON), out) == 0, "tone link: the tone switch stays per tone");
+        check(jn_link_targets(0x1, TP(0, TP_CUTOFF), out) == 0, "tone link: one tone is no link");
+        check(jn_link_targets(0x3, TP(3, TP_CUTOFF), out) == 0, "tone link: an unlinked tone's edit stays its own");
+        check(jn_link_targets(0xF, P_COMMON, out) == 0, "tone link: common parameters are not tone parameters");
+    }
+
     check(JN_NPRESETS == 4, "factory: INIT + 3 SIGNATURE");
     int loud = argc > 1 && !strcmp(argv[1], "--loud");   /* (writes ../tools/loudness.txt: each patch's leveling) */
     FILE *lf = loud ? fopen("../tools/loudness.txt", "w") : 0;
