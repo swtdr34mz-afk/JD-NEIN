@@ -838,7 +838,7 @@ static void tone_control(jn_t *u, voice_t *v, int t, int n)
     st += jc_pitch_level(pe) * pdepth + c_pitch;
     for (int k = 0; k < 2; k++) st += lf[k] * (jc_lfo_pitch(TPv(u, t, TP_LFO(k) + LF_PITCH)) + c_pl[k] * 2.0f);
     st += analog * (0.14f * drift + 0.05f * s->drift_ofs);
-    st += vk->cents * 0.01f;   /* (VCM) */
+    st += swtd_vcm_cents(vk, st) * 0.01f;   /* (VCM) */
     float hz = 440.0f * powf(2.0f, (st - 69.0f) / 12.0f);
     hz = clampf(hz, 1.0f, sr * 0.45f);
     s->inc0 = s->inc0 < 0 ? hz / sr : s->inc1;
