@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+
+## 0.10
 - EFX and PORTA switches light up from inside instead of an LED above them, so a fader at its lowest position can be grabbed again.
 
 ## 0.9.17
