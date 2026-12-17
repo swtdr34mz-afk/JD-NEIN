@@ -557,6 +557,33 @@ int main(int argc, char **argv)
         }
     }
 
+    /* the sample's LOOP (FORWARD, PING-PONG, REVERSE between START and END: it goes on sounding; OFF: once), HOLD, and the
+       LO-FI rates (sound, nothing broken) */
+    {
+        static float smp[44100], L[48000], R[48000];
+        for (int i = 0; i < 44100; i++) smp[i] = sinf(6.2831853f * 440.0f * (float)i / 44100.0f);
+        static const char *const nm[] = { "OFF", "FORWARD", "PING-PONG", "REVERSE", "FWD + HOLD", "FWD, LO-FI 32k", "FWD, LO-FI 22k", "FWD, LO-FI 11k" };
+        static const int md[] = { UL_OFF, UL_FWD, UL_PINGPONG, UL_REVERSE, UL_FWD, UL_FWD, UL_FWD, UL_FWD };
+        for (int k = 0; k < 8; k++) {
+            jn_t *w = jn_new(48000);
+            jn_user_free(jn_user_set(w, 0, jn_user_new(smp, 44100, 44100, 0, 0)));
+            jn_param(w, P_USER_A, 1.0f);
+            jn_param(w, P_ULOOP_A, (float)md[k]); jn_param(w, P_ULS_A, 0.2f); jn_param(w, P_ULE_A, 0.6f);
+            if (k == 4) jn_param(w, P_UHOLD, 1.0f);
+            if (k >= 5) jn_param(w, P_LOFI, (float)(k - 4));
+            for (int t = 1; t < JN_NTONE; t++) jn_param(w, TP(t, TP_ON), 0.0f);
+            jn_note_on(w, 60, 0.9f);
+            for (int sec = 0; sec < 4; sec++) jn_render(w, L, R, 48000);
+            double e = 0; int fin = 1;
+            for (int i = 0; i < 48000; i++) { e += (double)L[i] * L[i]; if (!isfinite(L[i]) || !isfinite(R[i])) fin = 0; }
+            float rms = (float)sqrt(e / 48000.0);
+            char what[96];
+            snprintf(what, sizeof what, "user loop %s: rms %.4f in the 4th second", nm[k], rms);
+            check(fin && (k == 0 ? rms < 1e-3f : rms > 1e-3f), what);
+            jn_free(w);
+        }
+    }
+
     /* MPE: a note's own bend and slide (on its channel) move that note only; another channel leaves it alone; with
        MPE off a bend on any channel moves every note, as before */
     {

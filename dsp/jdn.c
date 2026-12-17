@@ -123,6 +123,7 @@ typedef struct {
     float meter;
     float ks[KS_MAX];
     double upos;                                 /* USER WAVE (a sample): where it plays */
+    int udir, ufresh;                            /* (its direction: PING-PONG, REVERSE; a note just begun) */
 } tone_t;
 
 typedef struct {
@@ -161,6 +162,8 @@ struct jn {
     fx_params_t fxp;
     float level;
     float vb[2][2 * 512];                        /* the voices' samples, before the half-band filter */
+    float lb[2][2 * 512 + 4];                    /* LO-FI: the voices at their lower rate */
+    double lf_pos; float lf_cur[2];
     float hb[2][HB_TAPS * 2];                    /* its history (twice, so a window is always contiguous) */
     int hbw;
     unsigned rng;
@@ -435,7 +438,7 @@ static void tone_fire(jn_t *u, voice_t *v, int t, int was)
 {
     u->vk_env = vcard(u, v, t)->env;
     tone_t *s = &v->t[t];
-    s->upos = 0;                                 /* (a USER WAVE sample starts from its beginning, every note) */
+    s->upos = 0; s->udir = 1; s->ufresh = 1;     /* (a USER WAVE sample starts from its beginning, every note) */
     float note = (float)v->note, vc = vcurve(TPi(u, t, TP_VCURVE), v->vel);
     float T[4], L[4];
     env_times(u, t, 0, note, vc, T, L); env_start(&s->pe, jc_bip(TPv(u, t, TP_PE_L0)), T, L, u->vsr);
@@ -861,7 +864,7 @@ static void tone_control(jn_t *u, voice_t *v, int t, int n)
                 + c_cut + (u->bright_s - 0.5f) * 50.0f + analog * 1.2f * drift + vk->cutoff * 10.0f
                 + (u->mpe && v->ch >= 2 ? v->mslide * 80.0f + v->mpress * 30.0f : 0.0f);   /* (MPE: slide, pressure) */
     for (int k = 0; k < 2; k++) units += lf[k] * (jc_bip(TPv(u, t, TP_LFO(k) + LF_TVF)) + c_fl[k]) * 30.0f;
-    float fc = clampf(jc_cutoff_hz(units), 16.0f, 21000.0f);
+    float fc = clampf(jc_cutoff_hz(units), 16.0f, fminf(21000.0f, sr * 0.45f));   /* (LO-FI: below its own rate's half) */
     float res = clampf(TPv(u, t, TP_RES) + c_res + vk->reso, 0, 1);
     s->g0 = s->g1 > 0 ? s->g1 : tanf(PI * fc / sr);
     s->g1 = tanf(PI * fc / sr);
@@ -943,7 +946,11 @@ static inline float band(float *c1, float *c2, float g, float k, float x)
 }
 
 /* USER WAVE: a single cycle as a table at the key's pitch, or a sample at its own rate (C4 as recorded) */
-static float user_sample(const jn_user_t *w, tone_t *s, float inc, float lv, float pm, int *wrapped)
+/* USER WAVE: a single cycle as a table at the key's pitch, or a sample at its own rate (C4 as recorded); its loop as
+   the file has it or as LOOP says (OFF, FORWARD, PING-PONG, REVERSE between LOOP START and END); HOLD: each value held
+   until the next (no smoothing between them - the grit of the old samplers) */
+static float user_sample(const jn_user_t *w, tone_t *s, float inc, float lv, float pm, int *wrapped, int mode, float lsf,
+                         float lef, int hold)
 {
     if (w->cycle) {
         s->ph += inc;
@@ -953,20 +960,38 @@ static float user_sample(const jn_user_t *w, tone_t *s, float inc, float lv, flo
         if (k < 0) { k = 0; f = 0; }
         if (k >= WT_LEVELS - 1) { k = WT_LEVELS - 1; f = 0; }
         float ph = wrap1(s->ph + pm);
+        if (hold) { const float *tb = w->tab + (size_t)k * WT_LEN; return tb[(int)(ph * (float)WT_LEN) & (WT_LEN - 1)]; }
         float y = table_read(w->tab + (size_t)k * WT_LEN, ph);
         if (f > 0.001f) y += (table_read(w->tab + (size_t)(k + 1) * WT_LEN, ph) - y) * f;
         return y;
     }
     *wrapped = 0;
-    double p = s->upos;
-    if (w->loop_end > 0 && p >= (double)w->loop_end) {
-        p = w->loop_start + fmod(p - w->loop_start, (double)(w->loop_end - w->loop_start));
-        *wrapped = 1;
+    const double len = (double)w->len, step = (double)inc * (double)w->sr / 261.6256;
+    double ls, le;
+    if (mode == UL_FILE) { ls = w->loop_start; le = w->loop_end > w->loop_start ? w->loop_end : 0; }
+    else {
+        ls = floor((double)lsf * (len - 1)); le = floor((double)lef * (len - 1));
+        if (le < ls) { double t = ls; ls = le; le = t; }
+        if (le - ls < 2) le = ls + 2 < len - 1 ? ls + 2 : len - 1;
+        if (mode == UL_OFF) le = 0;
     }
-    if (p >= (double)w->len) return 0.0f;     /* (no loop: once) */
+    if (s->ufresh) {
+        s->ufresh = 0;
+        if (mode == UL_REVERSE) { s->upos = le > 0 ? le : len - 1; s->udir = -1; }
+    }
+    double p = s->upos;
+    if (le > 0) {
+        if (mode == UL_PINGPONG) {
+            if (s->udir > 0 && p >= le) { p = le - (p - le); s->udir = -1; *wrapped = 1; }
+            else if (s->udir < 0 && p <= ls) { p = ls + (ls - p); s->udir = 1; *wrapped = 1; }
+        } else if (mode == UL_REVERSE) {
+            if (p < ls) { p = le - fmod(ls - p, le - ls); *wrapped = 1; }
+        } else if (p >= le) { p = ls + fmod(p - ls, le - ls); *wrapped = 1; }
+    }
+    if (p < 0 || p >= len) return 0.0f;     /* (no loop: once) */
     int i = (int)p; float f = (float)(p - (double)i);
-    float y = w->smp[i] + (w->smp[i + 1] - w->smp[i]) * f;
-    s->upos = p + (double)inc * (double)w->sr / 261.6256;
+    float y = hold ? w->smp[i] : w->smp[i] + (w->smp[i + 1] - w->smp[i]) * f;
+    s->upos = p + step * (double)(s->udir < 0 ? -1 : 1);
     return y;
 }
 
@@ -1192,7 +1217,8 @@ static void voice_render(jn_t *u, voice_t *v, float *L, float *R, int n)
             float pm = fxd[t] > 0 ? fxd[t] * (0.6f * s->last + 0.4f * (wrap1(s->ph * fxr[t]) < 0.5f ? 1.0f : -1.0f)) : 0;
             int wr;
             const jn_user_t *uw = u->user[t] && u->p[P_USER_A + t] > 0.5f ? u->user[t] : 0;
-            float y = uw ? user_sample(uw, s, inc, s->lv0 + (s->lv1 - s->lv0) * x, pm, &wr)
+            float y = uw ? user_sample(uw, s, inc, s->lv0 + (s->lv1 - s->lv0) * x, pm, &wr, (int)lroundf(u->p[P_ULOOP_A + t]),
+                                       u->p[P_ULS_A + t], u->p[P_ULE_A + t], u->p[P_UHOLD] > 0.5f)
                          : wave_sample(s, wv[t], inc, s->lv0 + (s->lv1 - s->lv0) * x, pm, &wr, vsr);
             if (atk[t] > 0 && s->atk_env > 0.0005f) {
                 float nz = rnd_bi(&s->rng);
@@ -1338,7 +1364,24 @@ void jn_render(jn_t *u, float *l, float *r, int n)
     int done = 0;
     while (done < n) {
         int m = n - done < 512 ? n - done : 512;
-        render_voices(u, u->vb[0], u->vb[1], 2 * m);
+        int lofi = (int)lroundf(u->p[P_LOFI]);
+        static const float LR[4] = { 0, 32000.0f, 22050.0f, 11025.0f };
+        const float full = u->sr * 2.0f;
+        if (lofi > 0 && lofi < 4 && LR[lofi] < full) {
+            /* LO-FI: the voices worked out at the lower rate (fewer samples: less work), each held until the next - the
+               steps and their mirror images are the old samplers' grit */
+            const double ratio = (double)LR[lofi] / (double)full;
+            int need = (int)floor(u->lf_pos + 2.0 * m * ratio);
+            u->vsr = LR[lofi];
+            if (need > 0) render_voices(u, u->lb[0], u->lb[1], need);
+            u->vsr = full;
+            int k = 0;
+            for (int i = 0; i < 2 * m; i++) {
+                u->lf_pos += ratio;
+                while (u->lf_pos >= 1.0 && k < need) { u->lf_pos -= 1.0; u->lf_cur[0] = u->lb[0][k]; u->lf_cur[1] = u->lb[1][k]; k++; }
+                u->vb[0][i] = u->lf_cur[0]; u->vb[1][i] = u->lf_cur[1];
+            }
+        } else render_voices(u, u->vb[0], u->vb[1], 2 * m);
         /* down to the output's rate: the half-band filter, every second sample */
         for (int c = 0; c < 2; c++) {
             float *out = c ? r + done : l + done;

@@ -155,7 +155,7 @@ private:
 };
 
 /* the LCD's pages: each up to four rows, a tone's parameter or a common one */
-struct Item { int p = -1; bool tone = false; };
+struct Item { int p = -1; bool tone = false; bool perTone = false; };   /* (perTone: a common one of four, A to D) */
 struct Page { juce::String title; std::vector<Item> items; };
 
 class Panel : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
@@ -176,7 +176,7 @@ public:
     Mode mode = PLAY;
     int page[4] = { 0, 0, 0, 0 }, cursor[4] = { 0, 0, 0, 0 };
     std::vector<Page> pages(Mode m) const;
-    int itemParam(const Item &i) const { return i.p < 0 ? -1 : i.tone ? tp(i.p) : i.p; }
+    int itemParam(const Item &i) const { return i.p < 0 ? -1 : i.tone ? tp(i.p) : i.perTone ? i.p + tone() : i.p; }
     const Page &currentPage() const;
     int cursorParam() const;                 /* the parameter the cursor is on (-1: none) */
     void valueStep(int steps, float fine);   /* the dial, INC / DEC */

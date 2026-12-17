@@ -91,6 +91,10 @@ enum {
     /* USER WAVE: each tone may play a wave of the user's own (a WAV or AIFF) instead of its WAVEFORM - added later,
        at the end, so the older parameters keep their order */
     P_USER_A, P_USER_B, P_USER_C, P_USER_D,
+    P_LOFI, P_UHOLD,                         /* the voices' rate (OFF, 32k, 22k, 11k); a USER WAVE read without smoothing */
+    P_ULOOP_A, P_ULOOP_B, P_ULOOP_C, P_ULOOP_D,   /* a USER WAVE sample's loop: FILE, OFF, FORWARD, PING-PONG, REVERSE */
+    P_ULS_A, P_ULS_B, P_ULS_C, P_ULS_D,       /* its loop start, end (0 .. 1 of the sample) */
+    P_ULE_A, P_ULE_B, P_ULE_C, P_ULE_D,
     JN_NPARAM
 };
 #define P_COMMON P_LEVEL
@@ -168,6 +172,8 @@ const float *jn_table(int spec, int level);
    pitch) or a sample (longer: played from its start at its own rate, C4 = as recorded; looped between loop_start and
    loop_end when they are set, else once). Built off the audio thread (jn_user_new), handed to a tone with
    jn_user_set (the old one returned, for the caller to free). */
+enum { UL_FILE, UL_OFF, UL_FWD, UL_PINGPONG, UL_REVERSE };
+enum { LF_OFF, LF_32K, LF_22K, LF_11K };
 typedef struct jn_user {
     int cycle;                           /* 1: a single cycle (tab), 0: a sample (smp) */
     float *tab;                          /* [WT_LEVELS][WT_LEN] band-limited, as the built-in tables */
