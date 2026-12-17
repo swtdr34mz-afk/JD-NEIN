@@ -574,6 +574,7 @@ void Lcd::mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails
 /* -------------------------------------------------------------------------------- the pages --- */
 static Item T_(int p) { return { p, true }; }
 static Item C_(int p) { return { p, false }; }
+static Item U_(int p) { return { p, false, true }; }   /* (the edited tone's USER WAVE settings) */
 
 std::vector<Page> Panel::pages(Mode m) const
 {
@@ -582,6 +583,7 @@ std::vector<Page> Panel::pages(Mode m) const
         return { { "TONE", { T_(TP_ON), T_(TP_KEY_LO), T_(TP_KEY_HI), T_(TP_HOLD) } },
                  { "VELO RANGE", { T_(TP_VR_MODE), T_(TP_VR_POINT), T_(TP_VR_FADE), T_(TP_VCURVE) } },
                  { "WG WAVE", { T_(TP_WAVE), T_(TP_FXM_COLOR), T_(TP_FXM_DEPTH), T_(TP_SYNC) } },
+                 { "USER WAVE", { U_(P_USER_A), U_(P_ULOOP_A), U_(P_ULS_A), U_(P_ULE_A) } },
                  { "TONE DELAY", { T_(TP_TD_MODE), T_(TP_TD_TIME) } },
                  { "WG PITCH", { T_(TP_COARSE), T_(TP_FINE), T_(TP_RANDOM), T_(TP_PKF) } },
                  { "WG PITCH 2", { T_(TP_BENDER), T_(TP_PE_DEPTH), T_(TP_PE_VELO), T_(TP_PE_TVELO) } },
@@ -615,7 +617,8 @@ std::vector<Page> Panel::pages(Mode m) const
                  { "CONTROL", { C_(P_CSRC1), C_(P_CSRC2) } },
                  { "EQ", { C_(P_EQ_LOWF), C_(P_EQ_LOW), C_(P_EQ_HIGHF), C_(P_EQ_HIGH) } },
                  { "EQ MID", { C_(P_EQ_MIDF), C_(P_EQ_MIDQ), C_(P_EQ_MID) } },
-                 { "MASTER", { C_(P_TUNE), C_(P_VOLUME) } } };
+                 { "MASTER", { C_(P_TUNE), C_(P_VOLUME) } },
+                 { "LO-FI", { C_(P_LOFI), C_(P_UHOLD) } } };
     case EFX:
         return { { "EFX", { C_(P_A_SEQ), C_(P_B_SEQ), C_(P_FX_BAL) } },
                  { "FX CTRL 1", { C_(P_FXC1_SRC), C_(P_FXC1_DST), C_(P_FXC1_AMT) } },
