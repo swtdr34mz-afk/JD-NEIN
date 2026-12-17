@@ -111,6 +111,7 @@ public:
     Button(Panel &p, juce::String l) : label(std::move(l)), panel(p) {}
     std::function<void()> onPress;
     std::function<float()> lit;              /* the LED (none: no LED) */
+    bool glow = false;                       /* the lamp inside the button (behind its cap) instead of an LED above it */
     std::function<int()> param;              /* (a switch: right-click gives the host's menu) */
     void paint(juce::Graphics &) override;
     void mouseDown(const juce::MouseEvent &) override;
