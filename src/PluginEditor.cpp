@@ -220,19 +220,30 @@ void Dial::mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetail
 void Button::paint(juce::Graphics &g)
 {
     auto b = getLocalBounds().toFloat();
-    float bw = b.getWidth() - 8.0f, bh = lit ? b.getHeight() - 30.0f : b.getHeight() - 8.0f;
+    float bw = b.getWidth() - 8.0f, bh = lit && !glow ? b.getHeight() - 30.0f : b.getHeight() - 8.0f;
     auto r = juce::Rectangle<float>(4.0f, b.getHeight() - 4.0f - bh, bw, bh);
     juce::uint32 v = hashOf(label + cap, getX(), getY());
     jn_art::button(g, r, down, v, Colour(0xff6b6e72));
+    if (lit && glow) {
+        /* lit: a red lamp shining through the cap from behind, its light softly spread */
+        shown = juce::jlimit(0.0f, 1.0f, lit());
+        if (shown > 0.01f) {
+            auto c = r.reduced(3.0f).translated(0, down ? 0.8f : 0.0f);
+            juce::ColourGradient glowG(Colour(0xffff3a22).withAlpha(0.62f * shown), c.getCentreX(), c.getCentreY(),
+                                       Colour(0x00ff2010), c.getX(), c.getY(), true);
+            g.setGradientFill(glowG);
+            g.fillRoundedRectangle(c, 2.5f);
+        }
+    }
     if (cap.isNotEmpty()) {
         auto cf = Fonts::get().heading(cap.length() > 2 ? 10.0f : 13.0f);
         const float cw = juce::GlyphArrangement::getStringWidth(cf, cap), room = r.getWidth() - 8.0f;
         if (cw > room) cf = cf.withHorizontalScale(juce::jmax(0.7f, room / cw));   /* (a long cap a little narrower, never cut) */
         g.setFont(cf);
-        g.setColour(Colour(0xff1c1d1f).withAlpha(0.85f));
+        g.setColour(glow && shown > 0.5f ? Colour(0xffffd2c4).withAlpha(0.95f) : Colour(0xff1c1d1f).withAlpha(0.85f));
         g.drawText(cap, r.translated(0, down ? 0.8f : 0.0f), juce::Justification::centred);
     }
-    if (lit) jn_art::led(g, { r.getCentreX(), r.getY() - 12.0f }, 3.4f, Colour(0xffff2f1f), shown = juce::jlimit(0.0f, 1.0f, lit()));
+    if (lit && !glow) jn_art::led(g, { r.getCentreX(), r.getY() - 12.0f }, 3.4f, Colour(0xffff2f1f), shown = juce::jlimit(0.0f, 1.0f, lit()));
 }
 void Button::mouseDown(const juce::MouseEvent &e)
 {
@@ -1160,7 +1171,8 @@ void Panel::build()
             });
             b->cap = "ON";
             b->param = [p] { return p; };
-            withLed(b, [this, p] { return proc.value(p) > 0.5f ? 1.0f : 0.0f; });
+            b->glow = true;                  /* (no LED above it: that sat on the fader's lowest position and took its clicks) */
+            b->lit = [this, p] { return proc.value(p) > 0.5f ? 1.0f : 0.0f; };
         }
         section("EFX", C_EFX, x0, x - 20, 766);
         x += 14;
@@ -1175,7 +1187,8 @@ void Panel::build()
         });
         b->cap = "ON";
         b->param = [] { return P_PORTA; };
-        withLed(b, [this] { return proc.value(P_PORTA) > 0.5f ? 1.0f : 0.0f; });
+        b->glow = true;
+        b->lit = [this] { return proc.value(P_PORTA) > 0.5f ? 1.0f : 0.0f; };
         section("COMMON", C_COM, x0, x - 20, 766);
     }
 }
