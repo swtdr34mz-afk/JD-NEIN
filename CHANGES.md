@@ -7,7 +7,9 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
-- [minor] LO-FI RATE (COMMON > LO-FI): the voices run at 32, 22 or 11 kHz like an old sampler - grittier, and a lot less CPU
+
+## 0.11
+- LO-FI RATE (COMMON > LO-FI): the voices run at 32, 22 or 11 kHz like an old sampler - grittier, and a lot less CPU
 - USER WAVE READ: HOLD plays your own samples and cycles without smoothing (zero-order hold) for that crunchy old-sampler edge
 - USER WAVE page (EDIT): LOOP per tone - FILE, OFF, FORWARD, PING-PONG or REVERSE - with LOOP START and LOOP END
 
