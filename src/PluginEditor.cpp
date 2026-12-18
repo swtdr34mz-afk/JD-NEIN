@@ -1169,12 +1169,12 @@ void Panel::build()
         for (int k = 0; k < 5; k++, x += step) {
             slider(G(ef[k]), en[k], x, y2);
             int p = sw[k];
-            auto *b = button(juce::String(en[k]) + " SW", x, y2 + 254, 46, 22, [this, p] {
+            auto *b = button(juce::String(en[k]) + " SW", x, y2 + 266, 46, 22, [this, p] {
                 proc.param(p)->beginChangeGesture(); proc.setValue(p, proc.value(p) > 0.5f ? 0.0f : 1.0f); proc.param(p)->endChangeGesture(); touched(p);
             });
             b->cap = "ON";
             b->param = [p] { return p; };
-            b->glow = true;                  /* (no LED above it: that sat on the fader's lowest position and took its clicks) */
+            b->glow = true;                  /* (no LED above it, and the switch sits below the cap at its lowest position: both took its clicks) */
             b->lit = [this, p] { return proc.value(p) > 0.5f ? 1.0f : 0.0f; };
         }
         section("EFX", C_EFX, x0, x - 20, 766);
@@ -1185,7 +1185,7 @@ void Panel::build()
         const int cm[3] = { P_LEVEL, P_PORTA_TIME, P_ANALOG };
         const char *cn[3] = { "LEVEL", "PORTA", "ANALOG" };
         for (int k = 0; k < 3; k++, x += step) slider(G(cm[k]), cn[k], x, y2);
-        auto *b = button("PORTA SW", x0 + 30 + step, y2 + 254, 46, 22, [this] {
+        auto *b = button("PORTA SW", x0 + 30 + step, y2 + 266, 46, 22, [this] {
             proc.param(P_PORTA)->beginChangeGesture(); proc.setValue(P_PORTA, proc.value(P_PORTA) > 0.5f ? 0.0f : 1.0f); proc.param(P_PORTA)->endChangeGesture(); touched(P_PORTA);
         });
         b->cap = "ON";

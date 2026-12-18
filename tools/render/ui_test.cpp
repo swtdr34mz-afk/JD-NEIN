@@ -108,6 +108,20 @@ int main()
             check(p.page[jn_ui::Panel::EDIT] == 3, "LCD (EDIT): its left half - the page before");
         }
     }
+    {   /* a fader at its lowest position: no switch below it sits on its cap or takes its clicks (EFX / PORTA ON) */
+        JnProcessor proc;
+        JnEditor ed(proc);
+        ed.setSize(jn_ui::Panel::W, jn_ui::Panel::H);
+        auto &p = ed.getPanel();
+        int hits = 0;
+        for (auto *c : p.getChildren())
+            if (auto *sl = dynamic_cast<jn_ui::Slider *>(c)) {
+                auto cap = juce::Rectangle<int>(sl->getX(), sl->getY() + 222 - 20, sl->getWidth(), 44 + 2);
+                for (auto *o : p.getChildren())
+                    if (dynamic_cast<jn_ui::Button *>(o) && o->getBounds().intersects(cap)) hits++;
+            }
+        check(hits == 0, "no switch on a fader's cap at its lowest position");
+    }
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);
     return fails ? 1 : 0;
 }
