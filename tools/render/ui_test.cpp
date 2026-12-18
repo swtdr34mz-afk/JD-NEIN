@@ -108,6 +108,30 @@ int main()
             check(p.page[jn_ui::Panel::EDIT] == 3, "LCD (EDIT): its left half - the page before");
         }
     }
+    {   /* a fader at its lowest position: no switch below it sits on its cap or takes its clicks (EFX / PORTA ON) */
+        JnProcessor proc;
+        JnEditor ed(proc);
+        ed.setSize(jn_ui::Panel::W, jn_ui::Panel::H);
+        auto &p = ed.getPanel();
+        int hits = 0;
+        for (auto *c : p.getChildren())
+            if (auto *sl = dynamic_cast<jn_ui::Slider *>(c)) {
+                auto cap = juce::Rectangle<int>(sl->getX(), sl->getY() + 222 - 20, sl->getWidth(), 44 + 2);
+                for (auto *o : p.getChildren())
+                    if (dynamic_cast<jn_ui::Button *>(o) && o->getBounds().intersects(cap)) hits++;
+            }
+        check(hits == 0, "no switch on a fader's cap at its lowest position");
+    }
+    {   /* LO-FI on the palette: each click one step OFF -> 32k -> 22k -> 11k -> OFF */
+        JnProcessor proc;
+        JnEditor ed(proc);
+        auto &p = ed.getPanel();
+        jn_ui::Button *lo = nullptr;
+        for (auto *c : p.getChildren()) if (auto *b = dynamic_cast<jn_ui::Button *>(c); b && b->label == "LO-FI") lo = b;
+        bool ok = lo != nullptr && std::lround(proc.value(P_LOFI)) == 0;
+        for (int k = 1; ok && k <= 4; k++) { lo->onPress(); ok = std::lround(proc.value(P_LOFI)) == k % 4; }
+        check(ok, "LO-FI switch: OFF, 32k, 22k, 11k, OFF");
+    }
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);
     return fails ? 1 : 0;
 }
