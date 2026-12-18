@@ -235,6 +235,7 @@ void Button::paint(juce::Graphics &g)
             g.fillRoundedRectangle(c, 2.5f);
         }
     }
+    if (capOf) cap = capOf();
     if (cap.isNotEmpty()) {
         auto cf = Fonts::get().heading(cap.length() > 2 ? 10.0f : 13.0f);
         const float cw = juce::GlyphArrangement::getStringWidth(cf, cap), room = r.getWidth() - 8.0f;
@@ -1192,6 +1193,20 @@ void Panel::build()
         b->param = [] { return P_PORTA; };
         b->glow = true;
         b->lit = [this] { return proc.value(P_PORTA) > 0.5f ? 1.0f : 0.0f; };
+        /* LO-FI (undersampling): the voices at 32, 22 or 11 kHz, as the old samplers ran - a click steps on, OFF last */
+        auto *lo = button("LO-FI", x0 + 30 + 2 * step, y2 + 266, 46, 22, [this] {
+            proc.param(P_LOFI)->beginChangeGesture();
+            proc.setValue(P_LOFI, (float)(((int)std::lround(proc.value(P_LOFI)) + 1) % 4));
+            proc.param(P_LOFI)->endChangeGesture(); touched(P_LOFI);
+        });
+        lo->cap = "LO-FI";
+        lo->capOf = [this] {
+            static const char *r[4] = { "LO-FI", "32K", "22K", "11K" };
+            return juce::String(r[juce::jlimit(0, 3, (int)std::lround(proc.value(P_LOFI)))]);
+        };
+        lo->param = [] { return P_LOFI; };
+        lo->glow = true;
+        lo->lit = [this] { return std::lround(proc.value(P_LOFI)) > 0 ? 1.0f : 0.0f; };
         section("COMMON", C_COM, x0, x - 20, 766);
     }
 }
@@ -1449,6 +1464,7 @@ void Panel::timerCallback()
     for (auto *c : controls) if (c->changed()) c->repaint();
     for (auto *b : buttons)
         if (b->lit) { float v = juce::jlimit(0.0f, 1.0f, b->lit()); if (std::abs(v - b->shown) > 0.02f) b->repaint(); }
+        if (b->capOf && b->capOf() != b->cap) b->repaint();
     for (auto &o : owned)
         if (auto *l = dynamic_cast<LedC *>(o.get())) {
             float v = juce::jlimit(0.0f, 1.0f, l->level());

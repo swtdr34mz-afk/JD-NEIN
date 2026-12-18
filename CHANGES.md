@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+[major]
+- New: a LO-FI switch on the palette (under ANALOG) - undersampling as on the old samplers: the voices run at 32, 22 or 11 kHz, each click one step, its mirror images and grit included
 - EFX and PORTA ON switches sit a little lower: a send fader at its lowest position no longer runs into the switch's light and can be grabbed again
 
 ## 0.12

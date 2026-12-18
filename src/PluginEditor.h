@@ -117,6 +117,7 @@ public:
     void mouseDown(const juce::MouseEvent &) override;
     void mouseUp(const juce::MouseEvent &) override;
     juce::String label, cap;                 /* cap: printed on the button itself */
+    std::function<juce::String()> capOf;     /* (a cap that follows a setting, e.g. LO-FI: 32K)  */
     bool down = false;
     float shown = -1;
     juce::Point<float> ledAt;                /* (the LED, relative to the button's centre) */

@@ -122,6 +122,16 @@ int main()
             }
         check(hits == 0, "no switch on a fader's cap at its lowest position");
     }
+    {   /* LO-FI on the palette: each click one step OFF -> 32k -> 22k -> 11k -> OFF */
+        JnProcessor proc;
+        JnEditor ed(proc);
+        auto &p = ed.getPanel();
+        jn_ui::Button *lo = nullptr;
+        for (auto *c : p.getChildren()) if (auto *b = dynamic_cast<jn_ui::Button *>(c); b && b->label == "LO-FI") lo = b;
+        bool ok = lo != nullptr && std::lround(proc.value(P_LOFI)) == 0;
+        for (int k = 1; ok && k <= 4; k++) { lo->onPress(); ok = std::lround(proc.value(P_LOFI)) == k % 4; }
+        check(ok, "LO-FI switch: OFF, 32k, 22k, 11k, OFF");
+    }
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);
     return fails ? 1 : 0;
 }
