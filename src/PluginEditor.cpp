@@ -3,6 +3,7 @@
 #include "PluginEditor.h"
 #include "SwtdMidiLearn.h"
 #include "SwtdPresets.h"
+#include "PatchFolderIO.h"
 #include "BinaryData.h"
 #include "Art.h"
 #include <cmath>
@@ -741,6 +742,9 @@ void Panel::choosePatch()
         m.addSubMenu("USER", sub);
     }
     m.addSeparator();
+    m.addItem(900001, "Open patch folder");
+    m.addItem(900002, "Import patchs... (.jdn files or a .zip)");
+    m.addSeparator();
     m.addItem(900000, "MPE (each note its own bend, pressure, slide)", true, proc.mpeOn.load());
     {   /* VCM: each voice its own small, fixed character, as on an instrument built from voice cards */
         juce::PopupMenu vm;
@@ -753,6 +757,12 @@ void Panel::choosePatch()
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&lcd), [self](int r) {
         if (self == nullptr || r <= 0) return;
         if (r == 900000) { self->proc.mpeOn = !self->proc.mpeOn.load(); return; }
+        if (r == 900001) { pfio::open(self->proc.presetFolder()); return; }
+        if (r == 900002) {
+            auto *pr = &self->proc;
+            pfio::choose(*self, pr->presetFolder(), ".jdn", "patch", [pr] { pr->loadUserPresets(); });
+            return;
+        }
         if (r >= 900100 && r <= 900104) {
             if (auto *vp = self->proc.apvts.getParameter("vcm")) vp->setValueNotifyingHost(vp->convertTo0to1((float)((r - 900100) * 25)));
             return;
