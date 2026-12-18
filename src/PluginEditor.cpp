@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (JD-NEIN) */
 #include "PluginEditor.h"
+#include "SwtdGesture.h"
 #include "SwtdMidiLearn.h"
 #include "SwtdPresets.h"
 #include "PatchFolderIO.h"
@@ -91,8 +92,8 @@ bool Control::hostMenu(const juce::MouseEvent &e)
     panel.showHostMenu(index());
     return true;
 }
-void Control::begin() { panel.proc.param(index())->beginChangeGesture(); panel.touched(index()); }
-void Control::end() { panel.proc.param(index())->endChangeGesture(); }
+void Control::begin() { swtd::gestureBegin(panel.proc.param(index())); panel.touched(index()); }
+void Control::end() { swtd::gestureEnd(panel.proc.param(index())); }
 bool Control::changed()
 {
     float v = value();
@@ -134,7 +135,7 @@ void Slider::mouseDoubleClick(const juce::MouseEvent &e)
 void Slider::mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w)
 {
     begin();
-    if (jn_param_info(index())->kind == PK_CHOICE) { if (w.deltaY != 0) setValue(value() + (w.deltaY > 0 ? 1.0f : -1.0f)); }
+    if (jn_param_info(index())->kind == PK_CHOICE) { if (w.deltaY != 0) setValue(value() + ((float) swtd::wheelSteps(this, w))); }
     else setValue(value() + w.deltaY * 0.04f);
     end();
 }
@@ -171,7 +172,7 @@ void Knob::mouseDoubleClick(const juce::MouseEvent &e)
 void Knob::mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w)
 {
     begin();
-    if (jn_param_info(index())->kind == PK_CHOICE) { if (w.deltaY != 0) setValue(value() + (w.deltaY > 0 ? 1.0f : -1.0f)); }
+    if (jn_param_info(index())->kind == PK_CHOICE) { if (w.deltaY != 0) setValue(value() + ((float) swtd::wheelSteps(this, w))); }
     else setValue(value() + w.deltaY * 0.05f);
     end();
 }
@@ -211,7 +212,7 @@ void Dial::mouseDrag(const juce::MouseEvent &e)
 }
 void Dial::mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w)
 {
-    int s = w.deltaY > 0 ? 1 : w.deltaY < 0 ? -1 : 0;
+    int s = swtd::wheelSteps(this, w);
     angle += (float)s * 0.16f;
     panel.valueStep(s, w.deltaY * 0.03f);
     repaint();
@@ -512,9 +513,9 @@ int Lcd::playParamAt(juce::Point<int> d) const
 void Lcd::setParam(int p, float v)
 {
     auto *pr = panel.proc.param(p);
-    pr->beginChangeGesture();
+    swtd::gestureBegin(pr);
     panel.proc.setValue(p, v);
-    pr->endChangeGesture();
+    swtd::gestureEnd(pr);
     panel.touched(p);
     repaint();
 }
@@ -562,7 +563,7 @@ void Lcd::mouseDown(const juce::MouseEvent &e)
     if (e.mods.isPopupMenu()) { panel.showHostMenu(p); return; }
     dragRow = r; dragParam = p;
     dragStart = e.position.y; dragV = panel.proc.value(p);
-    panel.proc.param(p)->beginChangeGesture();
+    swtd::gestureBegin(panel.proc.param(p));
     repaint();
 }
 void Lcd::mouseDrag(const juce::MouseEvent &e)
@@ -576,12 +577,12 @@ void Lcd::mouseDrag(const juce::MouseEvent &e)
 }
 void Lcd::mouseUp(const juce::MouseEvent &)
 {
-    if (dragParam >= 0) panel.proc.param(dragParam)->endChangeGesture();
+    if (dragParam >= 0) swtd::gestureEnd(panel.proc.param(dragParam));
     dragParam = -1;
 }
 void Lcd::mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w)
 {
-    panel.valueStep(w.deltaY > 0 ? 1 : w.deltaY < 0 ? -1 : 0, w.deltaY * 0.03f);
+    panel.valueStep(swtd::wheelSteps(this, w), w.deltaY * 0.03f);
 }
 
 /* -------------------------------------------------------------------------------- the pages --- */
@@ -681,10 +682,10 @@ void Panel::valueStep(int steps, float fine)
     if (i < 0) return;
     auto *pr = proc.param(i);
     auto kind = jn_param_info(i)->kind;
-    pr->beginChangeGesture();
+    swtd::gestureBegin(pr);
     if (kind == PK_CHOICE || kind == PK_SWITCH) { if (steps) proc.setValue(i, proc.value(i) + (float)steps); }
     else proc.setValue(i, proc.value(i) + (fine != 0.0f ? fine : (float)steps * 0.01f));
-    pr->endChangeGesture();
+    swtd::gestureEnd(pr);
     lcd.repaint();
 }
 void Panel::pageStep(int d)
@@ -1029,7 +1030,7 @@ void Panel::build()
         });
         auto *w = button("SW " + n, x, 252, 54, 34, [this, t] {
             int p = TP(t, TP_ON);
-            proc.param(p)->beginChangeGesture(); proc.setValue(p, proc.value(p) > 0.5f ? 0.0f : 1.0f); proc.param(p)->endChangeGesture();
+            swtd::gestureBegin(proc.param(p)); proc.setValue(p, proc.value(p) > 0.5f ? 0.0f : 1.0f); swtd::gestureEnd(proc.param(p));
             touched(p);
         });
         w->cap = n;
@@ -1111,7 +1112,7 @@ void Panel::build()
         for (int k = 0; k < 3; k++) {
             auto *b = button(fm[k], x + 8, y1 + 34.0f + (float)k * 70.0f, 52, 26, [this, k] {
                 int p = tp(TP_F_MODE);
-                proc.param(p)->beginChangeGesture(); proc.setValue(p, (float)k); proc.param(p)->endChangeGesture(); touched(p);
+                swtd::gestureBegin(proc.param(p)); proc.setValue(p, (float)k); swtd::gestureEnd(proc.param(p)); touched(p);
             });
             b->cap = fm[k];
             b->param = [this] { return tp(TP_F_MODE); };
@@ -1162,7 +1163,7 @@ void Panel::build()
         }
         auto *b = button(l ? "LFO 2 WAVE" : "LFO 1 WAVE", x + 6, y2 + 182, 52, 26, [this, base] {
             int p = tp(base);
-            proc.param(p)->beginChangeGesture(); proc.setValue(p, (float)(((int)std::lround(proc.value(p)) + 1) % 8)); proc.param(p)->endChangeGesture(); touched(p);
+            swtd::gestureBegin(proc.param(p)); proc.setValue(p, (float)(((int)std::lround(proc.value(p)) + 1) % 8)); swtd::gestureEnd(proc.param(p)); touched(p);
         });
         b->cap = "WAVE";
         b->param = [this, base] { return tp(base); };
@@ -1181,7 +1182,7 @@ void Panel::build()
             slider(G(ef[k]), en[k], x, y2);
             int p = sw[k];
             auto *b = button(juce::String(en[k]) + " SW", x, y2 + 266, 46, 22, [this, p] {
-                proc.param(p)->beginChangeGesture(); proc.setValue(p, proc.value(p) > 0.5f ? 0.0f : 1.0f); proc.param(p)->endChangeGesture(); touched(p);
+                swtd::gestureBegin(proc.param(p)); proc.setValue(p, proc.value(p) > 0.5f ? 0.0f : 1.0f); swtd::gestureEnd(proc.param(p)); touched(p);
             });
             b->cap = "ON";
             b->param = [p] { return p; };
@@ -1197,7 +1198,7 @@ void Panel::build()
         const char *cn[3] = { "LEVEL", "PORTA", "ANALOG" };
         for (int k = 0; k < 3; k++, x += step) slider(G(cm[k]), cn[k], x, y2);
         auto *b = button("PORTA SW", x0 + 30 + step, y2 + 266, 46, 22, [this] {
-            proc.param(P_PORTA)->beginChangeGesture(); proc.setValue(P_PORTA, proc.value(P_PORTA) > 0.5f ? 0.0f : 1.0f); proc.param(P_PORTA)->endChangeGesture(); touched(P_PORTA);
+            swtd::gestureBegin(proc.param(P_PORTA)); proc.setValue(P_PORTA, proc.value(P_PORTA) > 0.5f ? 0.0f : 1.0f); swtd::gestureEnd(proc.param(P_PORTA)); touched(P_PORTA);
         });
         b->cap = "ON";
         b->param = [] { return P_PORTA; };
@@ -1205,9 +1206,9 @@ void Panel::build()
         b->lit = [this] { return proc.value(P_PORTA) > 0.5f ? 1.0f : 0.0f; };
         /* LO-FI (undersampling): the voices at 32, 22 or 11 kHz, as the old samplers ran - a click steps on, OFF last */
         auto *lo = button("LO-FI", x0 + 30 + 2 * step, y2 + 266, 46, 22, [this] {
-            proc.param(P_LOFI)->beginChangeGesture();
+            swtd::gestureBegin(proc.param(P_LOFI));
             proc.setValue(P_LOFI, (float)(((int)std::lround(proc.value(P_LOFI)) + 1) % 4));
-            proc.param(P_LOFI)->endChangeGesture(); touched(P_LOFI);
+            swtd::gestureEnd(proc.param(P_LOFI)); touched(P_LOFI);
         });
         lo->cap = "LO-FI";
         lo->capOf = [this] {
