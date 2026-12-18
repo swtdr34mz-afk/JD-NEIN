@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- New: the preset menu opens your patch folder (Explorer, Finder or file manager) and imports patchs: .jdn files or a .zip of them. <!-- no-announce -->
 
 ## 1.0
 - Fix: the window opens again at once - the drawn panel stays ready while the plugin is loaded instead of being drawn anew every time <!-- no-announce -->
