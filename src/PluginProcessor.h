@@ -4,6 +4,7 @@
  * its parameters for the host (automation, MIDI learn through the host, saved with the project), the factory patches
  * as the host's programs, MIDI in, the user's own patches. */
 #pragma once
+#include <memory>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <atomic>
 #include "jdn.h"
@@ -13,6 +14,9 @@
 
 class JnProcessor : public juce::AudioProcessor, public swtd::MidiLearnHost
 {
+public:
+    std::shared_ptr<void> uiKeep;   /* (the editor's drawn parts, see createEditor) */
+private:
 public:
     swtd::MidiLearn midiLearn;                   /* the plugin's own MIDI learn (saved with the project) */
     swtd::MidiLearn &getMidiLearn() override { return midiLearn; }
