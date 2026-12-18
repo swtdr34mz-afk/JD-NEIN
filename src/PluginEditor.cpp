@@ -1462,9 +1462,10 @@ void Panel::timerCallback()
 {
     if (int p = watch.poll(proc); p >= 0 && p < JN_NPARAM) touched(p);
     for (auto *c : controls) if (c->changed()) c->repaint();
-    for (auto *b : buttons)
+    for (auto *b : buttons) {
         if (b->lit) { float v = juce::jlimit(0.0f, 1.0f, b->lit()); if (std::abs(v - b->shown) > 0.02f) b->repaint(); }
         if (b->capOf && b->capOf() != b->cap) b->repaint();
+    }
     for (auto &o : owned)
         if (auto *l = dynamic_cast<LedC *>(o.get())) {
             float v = juce::jlimit(0.0f, 1.0f, l->level());
