@@ -1491,10 +1491,10 @@ JnEditor::JnEditor(JnProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p)
     /* the size: the project's (or, in a new instance, the last one used); read before the limits, which resize the
        editor on their own and would otherwise overwrite it with their minimum */
     float s = proc.uiScale.load();
-    if (s <= 0.0f) {   /* never set: as large as fits the screen (the print reads better than at a fixed small size) */
+    if (s <= 0.0f) {   /* never set: 70 % of the screen at most (a DAW puts its own frame round it) */
         s = 0.62f;
         if (auto *d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
-            s = juce::jmin((float)d->userArea.getWidth() * 0.9f / jn_ui::Panel::W, (float)d->userArea.getHeight() * 0.85f / jn_ui::Panel::H);
+            s = juce::jmin(1.0f, (float)d->userArea.getWidth() * 0.7f / jn_ui::Panel::W, (float)d->userArea.getHeight() * 0.7f / jn_ui::Panel::H);
     }
     s = juce::jlimit(0.4f, 1.5f, s);
     proc.uiScale.store(s);
