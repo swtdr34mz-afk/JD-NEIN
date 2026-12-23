@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "SwtdHelp.h"   /* (the ? menu's switch: Section zoom on / off) */
+#include "../common/SwtdPicture.h"
 
 namespace szoom
 {
@@ -71,10 +72,13 @@ struct Sharp
         return juce::jmax(density / rel, juce::jmin(density, cap));
     }
     /* whether the whole picture is to be made again (made at made, now wanted at want) */
-    bool remake(const juce::Image &picture, float made, float want) const
+    bool remake(const juce::Image &picture, float made, float want)
     {
-        return picture.isNull() || (!moving && std::fabs(want - made) > 0.01f);
+        if (picture.isNull() || (!moving && std::fabs(want - made) > 0.01f))
+            return settle.due(picture.isNull(), made, want, changed);   /* (while the window is resized only stretched) */
+        return false;
     }
+    swtd::Settle settle;
     /* the shown section, sharp: paintPart(g, density) paints the panel's picture (g already moved and scaled) */
     void draw(juce::Graphics &g, float density, float fullDensity, const std::function<void(juce::Graphics &, float)> &paintPart)
     {

@@ -8,6 +8,7 @@
 #include "BinaryData.h"
 #include "Art.h"
 #include <cmath>
+#include "../common/SwtdPicture.h"
 
 using namespace jn_ui;
 using juce::Colour;
@@ -813,7 +814,7 @@ Panel::Panel(JnProcessor &p) : proc(p)
     lamp = { jn_art::LAMP.lx, jn_art::LAMP.ly };
     setSize(W, H);
     build();
-    tag = juce::ImageCache::getFromMemory(BinaryData::swtdr34mztag_png, BinaryData::swtdr34mztag_pngSize);
+    tag = swtd::soft(juce::ImageCache::getFromMemory(BinaryData::swtdr34mztag_png, BinaryData::swtdr34mztag_pngSize));
     startTimerHz(30);
 }
 Panel::~Panel()
@@ -1245,7 +1246,7 @@ static juce::Image palCoat(float s, const std::atomic<bool> *abort)
 void Panel::composeFace(float s)
 {
     faceScale = s;
-    face = juce::Image(juce::Image::ARGB, (int)std::lround(W * s), (int)std::lround(H * s), true);
+    face = swtd::picture(juce::Image::ARGB, (int)std::lround(W * s), (int)std::lround(H * s), true);
     juce::Graphics fg(face);
     fg.addTransform(juce::AffineTransform::scale(s));
     paintFace(fg);
