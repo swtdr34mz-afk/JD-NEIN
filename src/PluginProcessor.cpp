@@ -152,6 +152,7 @@ bool JnProcessor::isBusesLayoutSupported(const BusesLayout &layouts) const
 void JnProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     const juce::ScopedLock sl(stateLock);
+    glide.prepare(sampleRate, params);
     mono.assign((size_t)juce::jmax(samplesPerBlock, 4096), 0.0f);
     jn_set_rate(engine, (float)sampleRate);
     for (int i = 0; i < JN_NPARAM; i++) sent[i] = -1.0f;
@@ -164,8 +165,9 @@ void JnProcessor::sendParams(bool all)
 {
     for (int i = 0; i < JN_NPARAM; i++) {
         float v = raw[(size_t)i]->load();
-        if (all || v != sent[i]) { jn_param(engine, i, v); sent[i] = v; }
+        if (all || v != sent[i]) { if (!glide.to(i, v, all)) jn_param(engine, i, v); sent[i] = v; }
     }
+    glide.settle([&](int i, float v) { jn_param(engine, i, v); });
 }
 
 void JnProcessor::setValue(int i, float v)
@@ -238,12 +240,16 @@ void JnProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     float *r = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr;
     if (!r) { if (mono.size() < (size_t)n) mono.resize((size_t)n); r = mono.data(); }
     int pos = 0;
+    auto render = [&](int from, int len) {
+        glide.render(len, [&](int i, float v) { jn_param(engine, i, v); },
+                     [&](int at, int k) { jn_render(engine, l + from + at, r + from + at, k); });
+    };
     for (const auto meta : midi) {
         int at = juce::jlimit(0, n, meta.samplePosition);
-        if (at > pos) { jn_render(engine, l + pos, r + pos, at - pos); pos = at; }
+        if (at > pos) { render(pos, at - pos); pos = at; }
         handleMidi(meta.getMessage());
     }
-    if (pos < n) jn_render(engine, l + pos, r + pos, n - pos);
+    if (pos < n) render(pos, n - pos);
     if (buffer.getNumChannels() == 1) for (int i = 0; i < n; i++) l[i] = 0.5f * (l[i] + r[i]);
     for (int c = 2; c < buffer.getNumChannels(); c++) buffer.clear(c, 0, n);
     /* (POWER switched: a 20 ms fade, no click) */
