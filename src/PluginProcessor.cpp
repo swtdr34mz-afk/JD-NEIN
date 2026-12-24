@@ -209,7 +209,7 @@ void JnProcessor::handleMidi(const juce::MidiMessage &m)
         else if (cc == 4) jn_foot(engine, (float)v / 127.0f);
         else if (cc == 11) jn_expression(engine, (float)v / 127.0f);
         else if (cc == 64) jn_sustain(engine, v >= 64);
-        else if (cc == 74 && mpeOn.load() && ch >= 2) jn_slide(engine, ch, (float)v / 127.0f);   /* (MPE slide: that note's) */
+        else if (cc == 74 && mpeOn.load() && ch >= 2) jn_slide(engine, ch, mpeSlide.map((float)v / 127.0f));   /* (MPE slide: that note's) */
         else if (cc == 74) jn_brightness(engine, (float)v / 127.0f);   /* (around every tone's CUTOFF slider: never holds it) */
         else if (cc == 120 || cc == 123) jn_all_off(engine);
     } else if (m.isAllNotesOff()) jn_all_off(engine);
@@ -490,6 +490,7 @@ void JnProcessor::copyTone(int from, int to)
 void JnProcessor::getStateInformation(juce::MemoryBlock &dest)
 {
     auto state = apvts.copyState();
+    mpeSlide.save(state);
     midiLearn.save(state, *this);
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     xml->setAttribute("program", program);
@@ -525,6 +526,7 @@ void JnProcessor::setStateInformation(const void *data, int size)
     userWavesFromXml(xml->getChildByName("USERWAVES"));
     if (auto *w = xml->getChildByName("USERWAVES")) xml->removeChildElement(w, true);   /* (not a parameter) */
     auto mlState = juce::ValueTree::fromXml(*xml);
+    mpeSlide.load(mlState);
     midiLearn.load(mlState, *this);
     apvts.replaceState(mlState);
 }
