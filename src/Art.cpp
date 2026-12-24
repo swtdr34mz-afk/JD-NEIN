@@ -4,6 +4,7 @@
 #include <cmath>
 #include <map>
 #include <thread>
+#include "../common/SwtdPicture.h"
 
 using juce::Colour;
 using juce::Image;
@@ -64,7 +65,7 @@ Image paint(int w, int h, float scale, Colour base, juce::uint32 seed, Light L,
             const std::vector<juce::Rectangle<float>> &wear, const std::vector<Print> &prints, const std::atomic<bool> *abort)
 {
     const int W = (int)std::lround((float)w * scale), H = (int)std::lround((float)h * scale);
-    Image img(Image::RGB, W, H, false);
+    Image img = swtd::picture(Image::RGB, W, H, false);
     const float br = base.getFloatRed() * 255, bg = base.getFloatGreen() * 255, bb = base.getFloatBlue() * 255;
     const V3 lampP = { L.lx, L.ly, L.lz }, eyeP = { L.vx, L.vy, L.vz };
     const float lampD0 = std::sqrt(L.lz * L.lz);
@@ -262,7 +263,7 @@ static Image roundThing(float d, juce::uint32 seed, bool isDial, float scale)
     if (it != cache().end()) return it->second;
     Rng rn(seed);
     float size = d + 28.0f;
-    Image img(Image::ARGB, (int)(size * scale), (int)(size * scale), true);
+    Image img = swtd::picture(Image::ARGB, (int)(size * scale), (int)(size * scale), true);
     juce::Graphics g(img);
     g.addTransform(juce::AffineTransform::scale(scale));
     float c = size * 0.5f, R = d * 0.5f;
@@ -337,7 +338,7 @@ Image cap(juce::uint32 seed, float scale, float px0, float py0)
     if (it != cache().end()) return it->second;
     Rng rn(seed);
     const int IW = (int)std::ceil(CAP_W * scale), IH = (int)std::ceil(CAP_H * scale);
-    Image img(Image::ARGB, IW, IH, true);
+    Image img = swtd::picture(Image::ARGB, IW, IH, true);
     /* the shadow on the panel: soft, away from the lamp */
     {
         juce::Graphics g(img);
