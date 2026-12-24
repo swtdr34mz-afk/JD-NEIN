@@ -5,6 +5,7 @@
  * as the host's programs, MIDI in, the user's own patches. */
 #pragma once
 #include <memory>
+#include "../common/SwtdSlide.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <atomic>
 #include "jdn.h"
@@ -94,6 +95,7 @@ public:
        project. An edit on one linked tone - from the panel, the DAW's automation or MIDI - goes to the others. */
     std::atomic<int> toneLink{0};
     std::atomic<bool> mpeOn{false};            /* MPE: each note its own bend, pressure and slide (saved with the project) */
+    swtd::MpeSlide mpeSlide;                     /* MPE slide: UP ONLY / AROUND KNOB / OFF, its depth (saved with the project) */
     int mpeHeld[17] = {}, mpeRpn[17][2] = {};   /* (MPE detection) */
     std::atomic<bool> paletteShown{true};      /* the palette under the rack shown (false: only the rack), saved with the project */
     static bool lastPalette();
