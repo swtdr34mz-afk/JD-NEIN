@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+
+## 1.9
 - The VCM menu does what it says again: OFF, 25 %, 50 % and 100 % changed the MPE slide instead. <!-- no-announce -->
 
 ## 1.8
