@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- The VCM menu does what it says again: OFF, 25 %, 50 % and 100 % changed the MPE slide instead. <!-- no-announce -->
 
 ## 1.8
 - Turning a knob or automating it is smooth now: levels, effects and modulation amounts no longer move in small steps <!-- no-announce -->
